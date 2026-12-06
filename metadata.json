@@ -1,0 +1,6 @@
+{
+  "name": "ADSHIELD",
+  "description": "System-wide local VPN ad and tracker blocker for Android with multi-layer DNS, CNAME, IP, SNI, and QUIC filtering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
