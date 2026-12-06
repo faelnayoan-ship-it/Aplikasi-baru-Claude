@@ -27,9 +27,9 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Create debug keystore (used to sign the installable APK)
+      - name: Create debug keystore only if missing (the committed one keeps the signature stable)
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android \
+          [ -f debug.keystore ] || keytool -genkeypair -v -keystore debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
