@@ -142,8 +142,36 @@ fun AdShieldApp(
             snackbarHostState.showSnackbar(AppStringsProvider.get(settings.language).t(msg.en, *msg.args.toTypedArray()))
         }
     }
+    // Fallback when no OAuth web client id is configured: let the user pick a Google account that is
+    // already signed in on this phone (Android account chooser). No password / token is read.
+    val accountChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val email = result.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+        if (result.resultCode == Activity.RESULT_OK && !email.isNullOrBlank()) {
+            val display = email.substringBefore('@').split('.', '_', '-')
+                .filter { it.isNotEmpty() }
+                .joinToString(" ") { part -> part.replaceFirstChar { c -> c.uppercase() } }
+            viewModel.onGoogleResult(GoogleSignInHelper.Outcome.Success(display.ifEmpty { email }, email, null))
+        } else {
+            viewModel.onGoogleResult(GoogleSignInHelper.Outcome.Cancelled)
+        }
+    }
     val launchGoogle: () -> Unit = {
-        scope.launch { viewModel.onGoogleResult(GoogleSignInHelper.signIn(context)) }
+        if (GoogleSignInHelper.isConfigured) {
+            scope.launch { viewModel.onGoogleResult(GoogleSignInHelper.signIn(context)) }
+        } else {
+            val launched = runCatching {
+                @Suppress("DEPRECATION")
+                val intent = android.accounts.AccountManager.newChooseAccountIntent(
+                    null, null, arrayOf("com.google"), false, null, null, null, null
+                )
+                accountChooserLauncher.launch(intent)
+            }
+            if (launched.isFailure) {
+                viewModel.onGoogleResult(GoogleSignInHelper.Outcome.NotConfigured)
+            }
+        }
     }
     val showAuth = auth.needsAuth || forceAuth
 
@@ -326,7 +354,12 @@ fun AdShieldApp(
                                 onOpenAccount = { navController.navigate(RouteAccount) },
                                 onSetLanguage = { viewModel.setLanguage(it) },
                                 onOpenLogs = { navController.navigate(RouteStats(initialTab = 1)) },
-                                onOpenDiagnostics = { navController.navigate(RouteDiagnostic) }
+                                onOpenDiagnostics = { navController.navigate(RouteDiagnostic) },
+                                onOpenApps = { navigateTopLevel(RouteApps) },
+                                onOpenStats = { navigateTopLevel(RouteStats(0)) },
+                                onOpenBlocklist = { navController.navigate(RouteBlocklist) },
+                                onOpenWhitelist = { navController.navigate(RouteWhitelist) },
+                                onOpenDns = { navController.navigate(RouteDnsSettings) }
                             )
                         }
                         composable<RouteApps> {

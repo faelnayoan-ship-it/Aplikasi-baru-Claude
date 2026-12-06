@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -115,5 +116,89 @@ fun FloatingNavBar(
                 }
             }
         }
+    }
+}
+
+/** Pill-style tab switcher (used on the statistics screen). */
+@Composable
+fun PillTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    testTags: List<String>,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NavySurface.copy(alpha = 0.85f))
+            .border(1.dp, NavyCardBorder, shape)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (selected) EmeraldPrimary else Color.Transparent,
+                label = "pill_tab_bg"
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bg)
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 12.dp)
+                    .testTag(testTags.getOrElse(index) { "pill_tab_$index" }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) com.example.ui.theme.NavyDeep else TextSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Colourful feature shortcut tile for the home screen. */
+@Composable
+fun FeatureTile(
+    title: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier.testTag(testTag),
+        cornerRadius = 22.dp,
+        accent = tint,
+        onClick = onClick,
+        contentPadding = 14.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Brush.linearGradient(listOf(tint, tint.copy(alpha = 0.55f)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = com.example.ui.theme.NavyDeep, modifier = Modifier.size(24.dp))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            maxLines = 2
+        )
     }
 }

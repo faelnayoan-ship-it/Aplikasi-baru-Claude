@@ -18,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
@@ -88,7 +90,12 @@ fun DashboardScreen(
     onOpenAccount: () -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenDiagnostics: () -> Unit
+    onOpenDiagnostics: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenBlocklist: () -> Unit,
+    onOpenWhitelist: () -> Unit,
+    onOpenDns: () -> Unit
 ) {
     var showLanguageDialog by remember { mutableStateOf(false) }
     val isProtectionActive = vpnState.status == ProtectionStatus.ON ||
@@ -134,14 +141,14 @@ fun DashboardScreen(
                 AccountAvatar(account = account, size = 48.dp)
                 Column {
                     Text(
-                        text = strings.t("Hello, {0}", account?.name?.substringBefore(' ') ?: strings.t("Guest")),
+                        text = strings.t("Welcome back, {0}", account?.name?.substringBefore(' ') ?: strings.t("Guest")),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1
                     )
                     Text(
-                        text = strings.t("Local Ad & Tracker Blocker"),
+                        text = strings.t("Next-Gen Ad & Tracker Shield"),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary,
                         maxLines = 1
@@ -201,7 +208,7 @@ fun DashboardScreen(
 
                 if (vpnState.status == ProtectionStatus.ON) {
                     Text(
-                        text = strings.t("Your connection is being filtered"),
+                        text = strings.t("Ads & trackers are neutralized in real time"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                         textAlign = TextAlign.Center
@@ -214,7 +221,7 @@ fun DashboardScreen(
                     )
                 } else {
                     Text(
-                        text = strings.t("Tap below to enable protection"),
+                        text = strings.t("Your device is exposed. Activate the shield."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                         textAlign = TextAlign.Center
@@ -273,6 +280,34 @@ fun DashboardScreen(
                 body = strings.t("Mode B is active with 0 apps selected. Choose at least 1 app in the Apps tab."),
                 isError = false
             )
+        }
+
+        // ---- Power features
+        com.example.ui.components.SectionLabel(strings.t("Power Features"))
+        val features = listOf(
+            Triple(strings.navApps, Icons.Default.Apps, EmeraldBright) to onOpenApps,
+            Triple(strings.navStats, Icons.Default.QueryStats, CyanInfo) to onOpenStats,
+            Triple(strings.blocklistManager, Icons.Default.Block, CoralBlocked) to onOpenBlocklist,
+            Triple(strings.whitelistManager, Icons.Default.CheckCircle, AccentGold) to onOpenWhitelist,
+            Triple(strings.dnsSettings, Icons.Default.Dns, AmberWarning) to onOpenDns,
+            Triple(strings.diagnosticTitle, Icons.Default.BugReport, EmeraldPrimary) to onOpenDiagnostics
+        )
+        features.chunked(2).forEachIndexed { rowIndex, pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                pair.forEachIndexed { colIndex, (info, action) ->
+                    com.example.ui.components.FeatureTile(
+                        title = info.first,
+                        icon = info.second,
+                        tint = info.third,
+                        onClick = action,
+                        testTag = "feature_tile_${rowIndex * 2 + colIndex}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // ---- Metrics grid

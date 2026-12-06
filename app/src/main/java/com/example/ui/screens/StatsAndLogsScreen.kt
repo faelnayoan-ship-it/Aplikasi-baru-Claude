@@ -128,24 +128,12 @@ fun StatsAndLogsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                selected = selectedSubTab == 0,
-                onClick = { selectedSubTab = 0 },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                modifier = Modifier.testTag("tab_statistics")
-            ) {
-                Text(strings.statisticsTitle, maxLines = 1)
-            }
-            SegmentedButton(
-                selected = selectedSubTab == 1,
-                onClick = { selectedSubTab = 1 },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                modifier = Modifier.testTag("tab_protection_logs")
-            ) {
-                Text(strings.logsTitle, maxLines = 1)
-            }
-        }
+        com.example.ui.components.PillTabs(
+            labels = listOf(strings.statisticsTitle, strings.logsTitle),
+            selectedIndex = selectedSubTab,
+            onSelect = { selectedSubTab = it },
+            testTags = listOf("tab_statistics", "tab_protection_logs")
+        )
 
         if (selectedSubTab == 0) {
             StatisticsContent(
