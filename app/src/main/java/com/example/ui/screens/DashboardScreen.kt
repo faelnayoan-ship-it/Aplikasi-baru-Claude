@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import com.example.plan.PlanUiState
+import com.example.ui.components.PlanStatusCard
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,7 @@ fun DashboardScreen(
     uptimeSeconds: Long,
     strings: UiStrings,
     account: Account?,
+    plan: PlanUiState,
     onStartProtection: () -> Unit,
     onStopProtection: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -179,6 +182,14 @@ fun DashboardScreen(
                 )
             }
         }
+
+        // ---- Plan (FREE / PRO) status
+        PlanStatusCard(
+            plan = plan,
+            protectionOn = vpnState.status == ProtectionStatus.ON,
+            strings = strings,
+            modifier = Modifier.testTag("plan_status_card")
+        )
 
         // ---- Hero card
         val heroAccent = when (vpnState.status) {

@@ -1,0 +1,145 @@
+package com.example.ui.components
+
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.plan.PlanType
+import com.example.plan.PlanUiState
+import com.example.ui.strings.UiStrings
+import com.example.ui.theme.AccentGold
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.NavyDeep
+import com.example.ui.theme.NavySurfaceVariant
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** FREE (muted) / PRO (gold gradient) badge. */
+@Composable
+fun PlanBadge(plan: PlanType, modifier: Modifier = Modifier) {
+    val isPro = plan == PlanType.PRO
+    val shape = RoundedCornerShape(50)
+    Text(
+        text = if (isPro) "PRO" else "FREE",
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (isPro) Brush.horizontalGradient(listOf(AccentGold, Color(0xFFFFE08A)))
+                else Brush.horizontalGradient(listOf(NavySurfaceVariant, NavySurfaceVariant))
+            )
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        color = if (isPro) NavyDeep else TextSecondary,
+        fontFamily = JetBrainsMono,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp
+    )
+}
+
+private fun clock(ms: Long): String {
+    val total = (ms.coerceAtLeast(0L) + 999L) / 1000L
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+/** Plan badge + live countdown (time left, or wait until the next FREE session, or PRO expiry date). */
+@Composable
+fun PlanStatusCard(
+    plan: PlanUiState,
+    protectionOn: Boolean,
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowElapsed = SystemClock.elapsedRealtime()
+            delay(1000L)
+        }
+    }
+
+    val limit = plan.limitElapsedMs
+    val next = plan.nextFreeElapsedMs
+    val activeLeft = if (limit != null && limit > nowElapsed) limit - nowElapsed else null
+    val waitLeft = if (next != null && next > nowElapsed) next - nowElapsed else null
+
+    val headline: String
+    val detail: String
+    when {
+        !plan.signedIn -> {
+            headline = strings.t("Sign in required")
+            detail = strings.t("Sign in to use FREE or PRO protection.")
+        }
+        plan.plan == PlanType.PRO -> {
+            headline = strings.t("PRO plan active")
+            val until = plan.proUntilMs?.let { SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date(it)) } ?: "-"
+            detail = strings.t("Unlimited protection until {0}", until)
+        }
+        protectionOn && activeLeft != null -> {
+            headline = strings.t("FREE time left")
+            detail = clock(activeLeft)
+        }
+        waitLeft != null -> {
+            headline = strings.t("Next free session in")
+            detail = clock(waitLeft)
+        }
+        else -> {
+            headline = strings.t("FREE plan")
+            detail = strings.t("1 hour of protection, then a 5 hour wait")
+        }
+    }
+
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        accent = if (plan.plan == PlanType.PRO) AccentGold else EmeraldBright,
+        contentPadding = 16.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = if (activeLeft != null || waitLeft != null) JetBrainsMono else null,
+                    color = TextPrimary
+                )
+            }
+            if (plan.signedIn) PlanBadge(plan = plan.plan)
+        }
+    }
+}

@@ -12,6 +12,7 @@ import com.example.data.prefs.SettingsSnapshot
 import com.example.diagnostics.DiagnosticRunner
 import com.example.dns.DnsCache
 import com.example.dns.DynamicIpBlockCache
+import com.example.plan.PlanRepository
 import com.example.stats.ProtectionEventRecorder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -22,6 +23,7 @@ class AdShieldContainer(private val context: Context) {
     val database: AdShieldDatabase = AdShieldDatabase.getInstance(context)
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val accountRepository: AccountRepository = AccountRepository(context)
+    val planRepository: PlanRepository = PlanRepository(context)
     val filterEngine: FilterEngine = FilterEngine()
     val dnsCache: DnsCache = DnsCache()
     val dynamicIpBlockCache: DynamicIpBlockCache = DynamicIpBlockCache()

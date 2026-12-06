@@ -133,8 +133,10 @@ fun AdShieldApp(
     val strings = AppStringsProvider.get(settings.language)
 
     val auth by viewModel.authState.collectAsStateWithLifecycle()
+    val planState by viewModel.planState.collectAsStateWithLifecycle()
     var forceAuth by remember { mutableStateOf(false) }
     LaunchedEffect(auth.currentId, auth.guest) { forceAuth = false }
+    LaunchedEffect(Unit) { viewModel.signInRequests.collect { forceAuth = true } }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(settings.language) {
@@ -349,6 +351,7 @@ fun AdShieldApp(
                                 uptimeSeconds = uptimeSeconds,
                                 strings = strings,
                                 account = auth.current,
+                                plan = planState,
                                 onStartProtection = requestStartProtection,
                                 onStopProtection = { viewModel.stopProtection() },
                                 onOpenAccount = { navController.navigate(RouteAccount) },

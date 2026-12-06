@@ -1,0 +1,270 @@
+package com.example.plan
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+
+enum class PlanType { FREE, PRO }
+
+/** What the UI shows. Times marked "Elapsed" are SystemClock.elapsedRealtime() values (immune to clock changes). */
+data class PlanUiState(
+    val signedIn: Boolean = false,
+    val plan: PlanType = PlanType.FREE,
+    val proUntilMs: Long? = null,
+    val limitElapsedMs: Long? = null,
+    val nextFreeElapsedMs: Long? = null
+)
+
+sealed class GateResult {
+    data class Allowed(val plan: PlanType, val limitElapsedMs: Long, val nextFreeElapsedMs: Long?) : GateResult()
+    object NotSignedIn : GateResult()
+    object Offline : GateResult()
+    object Suspended : GateResult()
+    data class Cooldown(val waitMs: Long) : GateResult()
+    data class Failed(val message: String) : GateResult()
+}
+
+/**
+ * FREE / PRO plan + FREE quota, enforced with the Firestore server clock.
+ *
+ * - FREE: 1 hour of protection, then 5 hours wait (a new window can only start 6h after the previous start;
+ *   the Firestore security rules refuse anything earlier, so reinstalling / new device / changing the phone
+ *   clock cannot create extra quota for the same account).
+ * - PRO: unlimited while users/{uid}.proUntil (written only by the Owner / backend) is in the future.
+ * - If the server cannot be reached no NEW quota is granted. A session already granted keeps running until its
+ *   limit, measured with elapsedRealtime (not the wall clock).
+ */
+class PlanRepository(private val context: Context) {
+
+    private val prefs = context.getSharedPreferences("adshield_plan", Context.MODE_PRIVATE)
+    private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
+    private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
+
+    private val _state = MutableStateFlow(PlanUiState())
+    val state: StateFlow<PlanUiState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** English source messages for the UI. */
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private var profileListener: ListenerRegistration? = null
+    private var listenedUid: String? = null
+
+    init {
+        runCatching {
+            auth.addAuthStateListener { fa -> onAuthChanged(fa.currentUser) }
+        }
+    }
+
+    private fun onAuthChanged(user: FirebaseUser?) {
+        profileListener?.remove()
+        profileListener = null
+        listenedUid = null
+        if (user == null) {
+            clearAnchor()
+            _state.value = PlanUiState(signedIn = false)
+            return
+        }
+        _state.value = _state.value.copy(signedIn = true)
+        listenedUid = user.uid
+        profileListener = db.collection("users").document(user.uid).addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val planName = snap.getString("plan")
+            val until = snap.getTimestamp("proUntil")?.toDate()?.time
+            // Display only: the real decision is made by authorize() with the server clock.
+            val isPro = planName == "PRO" && until != null && until > System.currentTimeMillis()
+            _state.value = _state.value.copy(
+                plan = if (isPro) PlanType.PRO else PlanType.FREE,
+                proUntilMs = if (isPro) until else null
+            )
+        }
+    }
+
+    /** Call right after a successful Firebase sign-in: creates the profile document (always FREE). */
+    suspend fun onSignedIn() {
+        val user = auth.currentUser ?: return
+        runCatching { withTimeout(15_000) { ensureUserDoc(user) } }
+    }
+
+    private suspend fun ensureUserDoc(user: FirebaseUser) {
+        val ref = db.collection("users").document(user.uid)
+        val snap = ref.get(Source.SERVER).await()
+        if (!snap.exists()) {
+            val email = user.email.orEmpty()
+            ref.set(
+                mapOf(
+                    "email" to email,
+                    "name" to (user.displayName ?: email.substringBefore('@')),
+                    "plan" to "FREE",
+                    "status" to "ACTIVE",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "lastSeen" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+    }
+
+    /** Server "now" in epoch millis, obtained by letting the server stamp a document. */
+    private suspend fun serverNowMs(uid: String): Long {
+        val ref = db.collection("users").document(uid)
+        ref.set(mapOf("lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge()).await()
+        val snap = ref.get(Source.SERVER).await()
+        return snap.getTimestamp("lastSeen")?.toDate()?.time
+            ?: throw IllegalStateException("No server time")
+    }
+
+    fun cachedAllowed(): GateResult.Allowed? {
+        val user = auth.currentUser ?: return null
+        if (prefs.getString("uid", null) != user.uid) return null
+        if (prefs.getInt("boot", -2) != bootCount()) return null
+        val limit = prefs.getLong("limit", 0L)
+        if (limit <= SystemClock.elapsedRealtime()) return null
+        val next = prefs.getLong("next", 0L).takeIf { it > 0L }
+        val plan = if (prefs.getString("plan", "FREE") == "PRO") PlanType.PRO else PlanType.FREE
+        return GateResult.Allowed(plan, limit, next)
+    }
+
+    /**
+     * Decide whether protection may run right now. Safe to call repeatedly: a still-valid grant is reused
+     * without touching the network.
+     */
+    suspend fun authorize(): GateResult {
+        val user = auth.currentUser ?: return GateResult.NotSignedIn
+        cachedAllowed()?.let { publish(it); return it }
+
+        return try {
+            withTimeout(20_000) { authorizeOnline(user) }
+        } catch (e: TimeoutCancellationException) {
+            GateResult.Offline
+        } catch (e: FirebaseFirestoreException) {
+            when (e.code) {
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+                FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> GateResult.Offline
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    GateResult.Failed("The server refused this request. Please try again later.")
+                else -> GateResult.Failed(e.message ?: "Server error")
+            }
+        } catch (e: Exception) {
+            GateResult.Offline
+        }
+    }
+
+    private suspend fun authorizeOnline(user: FirebaseUser): GateResult {
+        val uid = user.uid
+        ensureUserDoc(user)
+        val beforeElapsed = SystemClock.elapsedRealtime()
+        val serverNow = serverNowMs(uid)
+
+        val profile = db.collection("users").document(uid).get(Source.SERVER).await()
+        if (profile.getString("status") == "SUSPENDED") return GateResult.Suspended
+
+        val proUntil = profile.getTimestamp("proUntil")?.toDate()?.time
+        if (profile.getString("plan") == "PRO" && proUntil != null && proUntil > serverNow) {
+            val allowed = GateResult.Allowed(PlanType.PRO, beforeElapsed + (proUntil - serverNow), null)
+            save(uid, allowed)
+            publish(allowed)
+            return allowed
+        }
+
+        // FREE quota
+        val quota = db.collection("users").document(uid).collection("quota").document("free")
+        val existing = quota.get(Source.SERVER).await().getTimestamp("startedAt")?.toDate()?.time
+        if (existing != null) {
+            val windowEnd = existing + FREE_WINDOW_MS
+            val nextStart = existing + FREE_CYCLE_MS
+            if (serverNow < windowEnd) {
+                val allowed = GateResult.Allowed(
+                    PlanType.FREE,
+                    beforeElapsed + (windowEnd - serverNow),
+                    beforeElapsed + (nextStart - serverNow)
+                )
+                save(uid, allowed); publish(allowed)
+                return allowed
+            }
+            if (serverNow < nextStart) {
+                val wait = nextStart - serverNow
+                _state.value = _state.value.copy(
+                    limitElapsedMs = null,
+                    nextFreeElapsedMs = SystemClock.elapsedRealtime() + wait
+                )
+                return GateResult.Cooldown(wait)
+            }
+        }
+
+        // Start a new FREE window. The rules only accept it if >= 6h passed since the previous start.
+        val startElapsed = SystemClock.elapsedRealtime()
+        quota.set(mapOf("startedAt" to FieldValue.serverTimestamp())).await()
+        val allowed = GateResult.Allowed(
+            PlanType.FREE,
+            startElapsed + FREE_WINDOW_MS,
+            startElapsed + FREE_CYCLE_MS
+        )
+        save(uid, allowed); publish(allowed)
+        return allowed
+    }
+
+    /** English source message (no dynamic parts) for a denied gate result. */
+    fun messageFor(g: GateResult): String = when (g) {
+        is GateResult.NotSignedIn -> "Sign in to use FREE or PRO protection."
+        is GateResult.Offline -> "Cannot reach the server. Check your internet. No free time is granted while offline."
+        is GateResult.Suspended -> "This account is suspended. Contact the owner."
+        is GateResult.Cooldown -> "FREE time used. Please wait for the next free session."
+        is GateResult.Failed -> g.message
+        is GateResult.Allowed -> ""
+    }
+
+    /** Called by the VPN service when the granted time is over. */
+    fun onLimitReached() {
+        val next = _state.value.nextFreeElapsedMs
+        clearAnchor()
+        _state.value = _state.value.copy(limitElapsedMs = null, nextFreeElapsedMs = next)
+        _events.tryEmit("Protection stopped: your time is over.")
+    }
+
+    fun clearAnchor() {
+        prefs.edit().clear().apply()
+    }
+
+    private fun save(uid: String, allowed: GateResult.Allowed) {
+        prefs.edit()
+            .putString("uid", uid)
+            .putInt("boot", bootCount())
+            .putLong("limit", allowed.limitElapsedMs)
+            .putLong("next", allowed.nextFreeElapsedMs ?: 0L)
+            .putString("plan", allowed.plan.name)
+            .apply()
+    }
+
+    private fun publish(allowed: GateResult.Allowed) {
+        _state.value = _state.value.copy(
+            signedIn = true,
+            limitElapsedMs = allowed.limitElapsedMs,
+            nextFreeElapsedMs = allowed.nextFreeElapsedMs
+        )
+    }
+
+    private fun bootCount(): Int =
+        runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
+
+    companion object {
+        const val FREE_WINDOW_MS = 60L * 60L * 1000L          // 1 hour of protection
+        const val FREE_CYCLE_MS = 6L * 60L * 60L * 1000L      // 1h use + 5h wait
+    }
+}

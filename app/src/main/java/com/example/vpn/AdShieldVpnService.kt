@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -25,11 +26,14 @@ import com.example.data.model.DnsMode
 import com.example.data.model.PrivateDnsStatus
 import com.example.data.model.ProtectionStatus
 import com.example.data.prefs.SettingsSnapshot
+import com.example.plan.GateResult
 import com.example.dns.DnsFilterEngine
 import com.example.dns.UpstreamDnsClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -110,12 +114,56 @@ class AdShieldVpnService : VpnService() {
                     val app = application as AdShieldApplication
                     app.container.ensureInitialized()
                     if (!isLoopRunning.get()) {
-                        startVpnInternal()
+                        when (val gate = app.container.planRepository.authorize()) {
+                            is GateResult.Allowed -> {
+                                startVpnInternal()
+                                startLimitWatcher(gate.limitElapsedMs)
+                            }
+                            else -> denyStart(app.container.planRepository.messageFor(gate))
+                        }
                     }
                 }
                 return START_STICKY
             }
         }
+    }
+
+    private var limitJob: Job? = null
+
+    /** Stops protection when the granted FREE window / PRO period is over (elapsedRealtime based). */
+    private fun startLimitWatcher(limitElapsedMs: Long) {
+        limitJob?.cancel()
+        limitJob = serviceScope.launch {
+            while (true) {
+                val remaining = limitElapsedMs - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                delay(minOf(remaining, 15_000L))
+            }
+            (application as AdShieldApplication).container.planRepository.onLimitReached()
+            notifyLimitReached()
+            stopVpnCompletely()
+        }
+    }
+
+    private fun denyStart(message: String) {
+        VpnStateHolder.setStatus(ProtectionStatus.OFF, message)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun notifyLimitReached() {
+        val openPending = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle(getString(R.string.vpn_limit_title))
+            .setContentText(getString(R.string.vpn_limit_text))
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(1002, n) }
     }
 
     private fun startVpnInternal() {

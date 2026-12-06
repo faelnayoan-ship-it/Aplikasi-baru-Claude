@@ -3,6 +3,23 @@ package com.example.ui.strings
 // GENERATED translation table: English source text -> Indonesian.
 internal object TrIndonesian {
     val map: Map<String, String> = mapOf(
+        "Sign in required" to "Perlu masuk akun",
+        "Sign in to use FREE or PRO protection." to "Masuk ke akun untuk memakai perlindungan FREE atau PRO.",
+        "PRO plan active" to "Paket PRO aktif",
+        "Unlimited protection until {0}" to "Perlindungan tanpa batas sampai {0}",
+        "FREE time left" to "Sisa waktu FREE",
+        "Next free session in" to "Jatah gratis berikutnya dalam",
+        "FREE plan" to "Paket FREE",
+        "1 hour of protection, then a 5 hour wait" to "1 jam perlindungan, lalu tunggu 5 jam",
+        "FREE time used. Next free session in {0}." to "Jatah FREE habis. Sesi gratis berikutnya dalam {0}.",
+        "FREE time used. Please wait for the next free session." to "Jatah FREE habis. Tunggu sesi gratis berikutnya.",
+        "Cannot reach the server. Check your internet. No free time is granted while offline." to "Server tidak dapat dihubungi. Periksa internet. Jatah gratis tidak diberikan saat offline.",
+        "This account is suspended. Contact the owner." to "Akun ini ditangguhkan. Hubungi pemilik aplikasi.",
+        "Protection stopped: your time is over." to "Perlindungan berhenti: waktu Anda habis.",
+        "The server refused this request. Please try again later." to "Server menolak permintaan ini. Coba lagi nanti.",
+        "No connection to the server. Check your internet and try again" to "Tidak ada koneksi ke server. Periksa internet lalu coba lagi",
+        "Something went wrong. Please try again" to "Terjadi kesalahan. Silakan coba lagi",
+        "Use Continue with Google to switch to this account." to "Gunakan Lanjutkan dengan Google untuk pindah ke akun ini.",
         "1. Disable Android Private DNS first.\n2. Tap START PROTECTION and grant VPN permission.\n3. Browser Test: open an ad-supported news site (third-party ad slots should fail while page content loads).\n4. Ad-Supported Game: play a round; AdMob/UnityAds/AppLovin banners/interstitials should fail to load.\n5. News & Streaming Apps: verify articles and downloads continue normally.\n6. Network Switch Test: toggle Wi-Fi to Mobile Data and confirm automatic recovery." to "1. Pastikan Android Private DNS dimatikan sebelum memulai.\n2. Aktifkan START PROTECTION dan beri izin VPN.\n3. Uji Browser: buka situs berita dengan slot iklan (banner third-party harus gagal dimuat, konten utama tetap terbuka).\n4. Uji Game Beriklan: mainkan 1 ronde; iklan AdMob/UnityAds/AppLovin seharusnya gagal dimuat.\n5. Uji Aplikasi Berita & Streaming: pastikan artikel & video tetap jalan normal.\n6. Uji Hardcoded DNS / DoH: matikan WiFi -> Seluler; pastikan VPN pulih otomatis.",
         "ACTIVATE SHIELD" to "AKTIFKAN PERISAI",
         "ADSHIELD is a local VpnService-based system-wide ad and tracker blocker. All filtering runs 100% on-device with zero external telemetry, no accounts, no subscriptions, and no in-app ads." to "ADSHIELD adalah pemblokir iklan dan tracker tingkat sistem berbasis Android VpnService lokal. Semua pemfilteran berjalan 100% di perangkat Anda tanpa server eksternal, tanpa akun, tanpa langganan, dan tanpa iklan di dalam aplikasi.",

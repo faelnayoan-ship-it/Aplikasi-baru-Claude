@@ -25,6 +25,17 @@ import com.example.data.model.BlockResponseMode
 import com.example.data.model.DnsMode
 import com.example.data.model.ProtectionStatus
 import com.example.data.prefs.SettingsSnapshot
+import com.example.plan.GateResult
+import com.example.plan.PlanUiState
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
+import kotlinx.coroutines.tasks.await
 import com.example.diagnostics.CheckOutcome
 import com.example.diagnostics.DiagnosticCheckItem
 import com.example.ui.strings.AppStringsProvider
@@ -53,6 +64,8 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
     private val container = app.container
     private val settingsRepo = container.settingsRepository
     private val accountRepo = container.accountRepository
+    private val planRepo = container.planRepository
+    private val firebaseAuth: FirebaseAuth get() = FirebaseAuth.getInstance()
     private val blocklistRepo = container.blocklistRepository
     private val statsDao = container.database.statsDao()
     private val logDao = container.database.protectionLogDao()
@@ -65,6 +78,12 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
 
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 8)
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
+
+    val planState: StateFlow<PlanUiState> = planRepo.state
+
+    private val _signInRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Emitted when protection needs a signed-in account; the UI opens the sign-in screen. */
+    val signInRequests: SharedFlow<Unit> = _signInRequests.asSharedFlow()
 
     private val str get() = AppStringsProvider.get(settings.value.language)
 
@@ -128,6 +147,7 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
         get() = container.filterEngine.loadedRuleCount
 
     init {
+        viewModelScope.launch { planRepo.events.collect { _messages.tryEmit(UiMessage(it)) } }
         viewModelScope.launch {
             container.ensureInitialized()
             refreshPrivateDnsOnly()
@@ -163,7 +183,24 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
             VpnStateHolder.setStatus(ProtectionStatus.PERMISSION_REQUIRED)
             return
         }
-        AdShieldVpnService.start(app)
+        viewModelScope.launch {
+            when (val gate = planRepo.authorize()) {
+                is GateResult.Allowed -> AdShieldVpnService.start(app)
+                is GateResult.NotSignedIn -> {
+                    _messages.tryEmit(UiMessage(planRepo.messageFor(gate)))
+                    _signInRequests.tryEmit(Unit)
+                }
+                is GateResult.Cooldown -> _messages.tryEmit(
+                    UiMessage("FREE time used. Next free session in {0}.", listOf(formatWait(gate.waitMs)))
+                )
+                else -> _messages.tryEmit(UiMessage(planRepo.messageFor(gate)))
+            }
+        }
+    }
+
+    private fun formatWait(ms: Long): String {
+        val totalMin = (ms + 59_999L) / 60_000L
+        return "${totalMin / 60}h ${totalMin % 60}m"
     }
 
     fun stopProtection() {
@@ -239,32 +276,88 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
 
     // ------------------------------------------------------------------ accounts
 
+    private fun mapFirebaseError(e: Exception): AuthError = when (e) {
+        is FirebaseAuthWeakPasswordException -> AuthError.WEAK_PASSWORD
+        is FirebaseAuthUserCollisionException -> AuthError.EMAIL_TAKEN
+        is FirebaseAuthInvalidCredentialsException -> AuthError.WRONG_CREDENTIALS
+        is FirebaseAuthInvalidUserException -> AuthError.WRONG_CREDENTIALS
+        is FirebaseNetworkException -> AuthError.NETWORK
+        else -> AuthError.GENERIC
+    }
+
     fun register(name: String, email: String, password: String, confirm: String, onError: (AuthError) -> Unit) {
         viewModelScope.launch {
-            val error = accountRepo.register(name, email, password, confirm)
-            if (error != null) onError(error) else _messages.tryEmit(UiMessage("Account created. Welcome!"))
+            val cleanName = name.trim()
+            val cleanEmail = com.example.auth.AccountRepository.normalizeEmail(email)
+            val invalid = when {
+                cleanName.isEmpty() -> AuthError.NAME_REQUIRED
+                !com.example.auth.AccountRepository.isValidEmail(cleanEmail) -> AuthError.INVALID_EMAIL
+                password.length < com.example.auth.AccountRepository.MIN_PASSWORD -> AuthError.WEAK_PASSWORD
+                password != confirm -> AuthError.PASSWORD_MISMATCH
+                else -> null
+            }
+            if (invalid != null) { onError(invalid); return@launch }
+            try {
+                val user = firebaseAuth.createUserWithEmailAndPassword(cleanEmail, password).await().user
+                    ?: throw IllegalStateException("No user")
+                runCatching {
+                    user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()).await()
+                }
+                accountRepo.upsertFirebaseAccount(user.uid, cleanName, cleanEmail, null, false)
+                planRepo.onSignedIn()
+                _messages.tryEmit(UiMessage("Account created. Welcome!"))
+            } catch (e: Exception) {
+                onError(mapFirebaseError(e))
+            }
         }
     }
 
     fun login(email: String, password: String, onError: (AuthError) -> Unit) {
         viewModelScope.launch {
-            val error = accountRepo.login(email, password)
-            if (error != null) {
-                onError(error)
-            } else {
-                _messages.tryEmit(UiMessage("Signed in as {0}", listOf(com.example.auth.AccountRepository.normalizeEmail(email))))
+            val cleanEmail = com.example.auth.AccountRepository.normalizeEmail(email)
+            if (!com.example.auth.AccountRepository.isValidEmail(cleanEmail)) { onError(AuthError.INVALID_EMAIL); return@launch }
+            try {
+                val user = firebaseAuth.signInWithEmailAndPassword(cleanEmail, password).await().user
+                    ?: throw IllegalStateException("No user")
+                val name = user.displayName ?: cleanEmail.substringBefore('@')
+                accountRepo.upsertFirebaseAccount(user.uid, name, cleanEmail, null, false)
+                planRepo.onSignedIn()
+                _messages.tryEmit(UiMessage("Signed in as {0}", listOf(cleanEmail)))
+            } catch (e: Exception) {
+                onError(mapFirebaseError(e))
             }
         }
     }
 
     fun switchAccount(id: String, password: String?, onError: (AuthError) -> Unit) {
         viewModelScope.launch {
-            val error = accountRepo.switchTo(id, password)
-            if (error != null) {
-                onError(error)
-            } else {
-                val name = authState.value.accounts.firstOrNull { it.id == id }?.name.orEmpty()
-                _messages.tryEmit(UiMessage("Signed in as {0}", listOf(name)))
+            val target = authState.value.accounts.firstOrNull { it.id == id }
+            if (target == null) { onError(AuthError.WRONG_CREDENTIALS); return@launch }
+            when {
+                target.provider == com.example.auth.AccountRepository.PROVIDER_FIREBASE -> {
+                    if (password == null) { onError(AuthError.WRONG_CREDENTIALS); return@launch }
+                    try {
+                        firebaseAuth.signInWithEmailAndPassword(target.email, password).await()
+                        accountRepo.makeCurrent(id)
+                        planRepo.onSignedIn()
+                        _messages.tryEmit(UiMessage("Signed in as {0}", listOf(target.name)))
+                    } catch (e: Exception) {
+                        onError(mapFirebaseError(e))
+                    }
+                }
+                target.isGoogle -> {
+                    if (firebaseAuth.currentUser?.email.equals(target.email, ignoreCase = true)) {
+                        accountRepo.makeCurrent(id)
+                        _messages.tryEmit(UiMessage("Signed in as {0}", listOf(target.name)))
+                    } else {
+                        _messages.tryEmit(UiMessage("Use Continue with Google to switch to this account."))
+                    }
+                }
+                else -> {
+                    val error = accountRepo.switchTo(id, password)
+                    if (error != null) onError(error)
+                    else _messages.tryEmit(UiMessage("Signed in as {0}", listOf(target.name)))
+                }
             }
         }
     }
@@ -273,8 +366,22 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             when (outcome) {
                 is GoogleSignInHelper.Outcome.Success -> {
-                    val acc = accountRepo.signInWithGoogle(outcome.name, outcome.email, outcome.photoUrl)
-                    _messages.tryEmit(UiMessage("Signed in as {0}", listOf(acc.name)))
+                    val token = outcome.idToken
+                    if (token == null) {
+                        _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf("no token")))
+                        return@launch
+                    }
+                    try {
+                        val user = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await().user
+                            ?: throw IllegalStateException("No user")
+                        val acc = accountRepo.upsertFirebaseAccount(
+                            user.uid, outcome.name, outcome.email, outcome.photoUrl, true
+                        )
+                        planRepo.onSignedIn()
+                        _messages.tryEmit(UiMessage("Signed in as {0}", listOf(acc.name)))
+                    } catch (e: Exception) {
+                        _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(e.message ?: "error")))
+                    }
                 }
                 GoogleSignInHelper.Outcome.NotConfigured ->
                     _messages.tryEmit(UiMessage("Google Sign-In is not configured yet. Set GOOGLE_WEB_CLIENT_ID (see README)."))
@@ -288,6 +395,9 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
 
     fun logout() {
         viewModelScope.launch {
+            AdShieldVpnService.stop(app)
+            runCatching { firebaseAuth.signOut() }
+            planRepo.clearAnchor()
             accountRepo.logout()
             _messages.tryEmit(UiMessage("You have been signed out"))
         }

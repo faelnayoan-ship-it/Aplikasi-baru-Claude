@@ -16,7 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 object GoogleSignInHelper {
 
     sealed class Outcome {
-        data class Success(val name: String, val email: String, val photoUrl: String?) : Outcome()
+        data class Success(val name: String, val email: String, val photoUrl: String?, val idToken: String? = null) : Outcome()
         object NotConfigured : Outcome()
         object Cancelled : Outcome()
         data class Failure(val message: String) : Outcome()
@@ -48,7 +48,8 @@ object GoogleSignInHelper {
                 Outcome.Success(
                     name = google.displayName ?: google.id.substringBefore('@'),
                     email = google.id,
-                    photoUrl = google.profilePictureUri?.toString()
+                    photoUrl = google.profilePictureUri?.toString(),
+                    idToken = google.idToken
                 )
             } else {
                 Outcome.Failure("Unexpected credential type")

@@ -55,7 +55,9 @@ enum class AuthError(val en: String) {
     WEAK_PASSWORD("Password must be at least 6 characters"),
     PASSWORD_MISMATCH("Passwords do not match"),
     EMAIL_TAKEN("This email is already registered"),
-    WRONG_CREDENTIALS("Wrong email or password")
+    WRONG_CREDENTIALS("Wrong email or password"),
+    NETWORK("No connection to the server. Check your internet and try again"),
+    GENERIC("Something went wrong. Please try again")
 }
 
 data class AuthState(
@@ -183,6 +185,35 @@ class AccountRepository(private val context: Context) {
         return result!!
     }
 
+    /** Mirrors an account authenticated by Firebase (Google or email/password) into the local profile list. */
+    suspend fun upsertFirebaseAccount(uid: String, name: String, email: String, photoUrl: String?, google: Boolean): Account {
+        val cleanEmail = normalizeEmail(email)
+        val provider = if (google) AuthProvider.GOOGLE.name else PROVIDER_FIREBASE
+        var result: Account? = null
+        context.accountDataStore.edit { prefs ->
+            val list = decode(prefs[Keys.ACCOUNTS])
+            val existing = list.firstOrNull { it.email == cleanEmail && it.provider == provider }
+            val base = existing ?: Account(
+                id = uid,
+                name = name,
+                email = cleanEmail,
+                provider = provider,
+                createdAt = System.currentTimeMillis()
+            )
+            val account = base.copy(
+                name = name.ifBlank { base.name.ifBlank { cleanEmail.substringBefore('@') } },
+                photoUrl = photoUrl ?: base.photoUrl
+            )
+            prefs[Keys.ACCOUNTS] = encode(list.filterNot { it.id == account.id } + account)
+            prefs[Keys.CURRENT] = account.id
+            prefs[Keys.GUEST] = false
+            result = account
+        }
+        return result!!
+    }
+
+    suspend fun makeCurrent(id: String) = setCurrent(id)
+
     suspend fun logout() {
         context.accountDataStore.edit { prefs ->
             prefs.remove(Keys.CURRENT)
@@ -248,6 +279,7 @@ class AccountRepository(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 26) "PBKDF2WithHmacSHA256" else "PBKDF2WithHmacSHA1"
 
     companion object {
+        const val PROVIDER_FIREBASE = "FIREBASE"
         const val MIN_PASSWORD = 6
         private const val ITERATIONS = 60_000
 

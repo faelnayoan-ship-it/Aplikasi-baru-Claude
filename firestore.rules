@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    match /users/{uid} {
+      // User may read only their own profile. Plan fields can NEVER be written by the client.
+      allow read: if isSelf(uid);
+
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['email', 'name', 'plan', 'status', 'createdAt', 'lastSeen'])
+        && request.resource.data.plan == 'FREE'
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastSeen == request.time;
+
+      // Only harmless fields may change. plan / status / proUntil are untouchable from the app.
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'name'])
+        && request.resource.data.lastSeen == request.time;
+
+      allow delete: if false;
+
+      // FREE quota: 1 hour window, next start allowed only 6 hours after the previous start (1h + 5h wait).
+      // All time values are compared against request.time (server clock), so changing the phone clock is useless.
+      match /quota/free {
+        allow read: if isSelf(uid);
+
+        allow create: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['startedAt'])
+          && request.resource.data.startedAt == request.time;
+
+        allow update: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['startedAt'])
+          && request.resource.data.startedAt == request.time
+          && request.time >= resource.data.startedAt + duration.value(6, 'h');
+
+        allow delete: if false;
+      }
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
