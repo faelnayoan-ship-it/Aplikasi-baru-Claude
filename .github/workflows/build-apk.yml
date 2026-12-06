@@ -42,7 +42,7 @@ jobs:
 
       - name: Build debug APK
         env:
-          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID || '504292876325-aodu4eb8dvraljp1uvm2plmdc8ek4c74.apps.googleusercontent.com' }}
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Rename APK
