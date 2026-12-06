@@ -57,8 +57,12 @@ jobs:
           name: ADSHIELD-APK
           path: dist/ADSHIELD-debug.apk
 
-      - name: Publish GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (every push to main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: build-${{ github.run_number }}
+          name: ADSHIELD build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           files: dist/ADSHIELD-debug.apk
+          body: "Debug APK. Download ADSHIELD-debug.apk and install on Android (see INSTALL.md)."
