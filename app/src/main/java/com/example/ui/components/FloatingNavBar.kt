@@ -36,6 +36,7 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.NavyCardBorder
 import com.example.ui.theme.NavySurface
 import com.example.ui.theme.NavySurfaceVariant
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 data class NavBarItem(
