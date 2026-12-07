@@ -43,6 +43,8 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
 import com.example.ui.components.PlanBadge
 import com.example.ui.components.SectionLabel
+import com.example.ui.components.ShimmerBlock
+import com.example.ui.components.entrance
 import com.example.ui.components.SelectChip
 import com.example.ui.components.StatusChip
 import com.example.ui.components.formatDate
@@ -147,7 +149,7 @@ fun UpgradeScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            PlanInfoCard(plan)
+            PlanInfoCard(plan, Modifier.entrance(0))
 
             if (!plan.signedIn) {
                 GlassCard(Modifier.fillMaxWidth(), cornerRadius = 24.dp, contentPadding = 16.dp) {
@@ -157,7 +159,7 @@ fun UpgradeScreen(
                 return@Column
             }
 
-            if (loading) Text("Memuat...", color = TextSecondary)
+            if (loading) { ShimmerBlock(height = 72.dp); ShimmerBlock(height = 72.dp); ShimmerBlock(height = 72.dp) }
             error?.let { Text(it, color = CoralBlocked) }
 
             if (!loading && error == null) {
@@ -165,9 +167,9 @@ fun UpgradeScreen(
                     Text("Belum ada paket PRO yang dibuka oleh pemilik aplikasi.", color = TextSecondary)
                 } else {
                     SectionLabel("1. Pilih paket")
-                    plans.forEach { p ->
+                    plans.forEachIndexed { idx, p ->
                         GlassCard(
-                            Modifier.fillMaxWidth(), cornerRadius = 20.dp,
+                            Modifier.fillMaxWidth().entrance(idx), cornerRadius = 20.dp,
                             accent = if (selectedDays == p.days) EmeraldPrimary else null,
                             onClick = { selectedDays = p.days }, contentPadding = 14.dp
                         ) {

@@ -302,6 +302,7 @@ fun AuthScreen(
                             else -> strings.t("Create Account")
                         },
                         enabled = !busy,
+                        loading = busy,
                         onClick = {
                             error = null
                             if (tab == 0) {

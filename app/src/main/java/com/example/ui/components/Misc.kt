@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -31,17 +32,23 @@ fun formatDateTime(ms: Long?): String =
 fun formatDate(ms: Long?): String =
     if (ms == null || ms <= 0L) "-" else SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date(ms))
 
-/** Selectable pill used for tabs, filters and option pickers. */
+/** Selectable pill used for tabs, filters and option pickers (animated colour + press bounce). */
 @Composable
 fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (selected) EmeraldPrimary else NavySurfaceVariant, androidx.compose.animation.core.tween(220), label = "chipBg"
+    )
+    val fg by androidx.compose.animation.animateColorAsState(
+        if (selected) NavyDeep else TextPrimary, androidx.compose.animation.core.tween(220), label = "chipFg"
+    )
     Text(
         text = text,
         modifier = modifier
+            .bounceClick(onClick = onClick)
             .clip(RoundedCornerShape(50))
-            .background(if (selected) EmeraldPrimary else NavySurfaceVariant)
-            .clickable(onClick = onClick)
+            .background(bg)
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        color = if (selected) NavyDeep else TextPrimary,
+        color = fg,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp
     )

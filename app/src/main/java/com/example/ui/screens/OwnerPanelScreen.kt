@@ -46,7 +46,10 @@ import com.example.plan.PlanOption
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
 import com.example.ui.components.PlanBadge
+import com.example.ui.components.AnimatedCount
 import com.example.ui.components.SectionLabel
+import com.example.ui.components.ShimmerBlock
+import com.example.ui.components.entrance
 import com.example.ui.components.SelectChip
 import com.example.ui.components.StatusChip
 import com.example.ui.components.adShieldFieldColors
@@ -147,7 +150,7 @@ private fun OwnerDashboardTab(backend: BackendRepository) {
     }
     error?.let { Text(it, color = CoralBlocked) }
     val s = stats
-    if (s == null && error == null) Text("Memuat...", color = TextSecondary)
+    if (s == null && error == null) { ShimmerBlock(height = 80.dp); ShimmerBlock(height = 80.dp); ShimmerBlock(height = 80.dp) }
     if (s != null) {
         val items = listOf(
             "Total pengguna" to s.totalUsers.toString(),
@@ -160,12 +163,17 @@ private fun OwnerDashboardTab(backend: BackendRepository) {
             "Pendapatan (disetujui)" to rupiah(s.revenueApproved),
             "PRO hampir habis (7 hari)" to s.expiringSoon.toString()
         )
-        items.chunked(2).forEach { row ->
+        items.chunked(2).forEachIndexed { rowIdx, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { (label, value) ->
-                    GlassCard(Modifier.weight(1f), cornerRadius = 20.dp, contentPadding = 14.dp) {
+                row.forEachIndexed { colIdx, (label, value) ->
+                    GlassCard(Modifier.weight(1f).entrance(rowIdx * 2 + colIdx), cornerRadius = 20.dp, contentPadding = 14.dp) {
                         Text(label, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
-                        Text(value, color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        val numeric = value.toLongOrNull()
+                        if (numeric != null) {
+                            AnimatedCount(numeric, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                        } else {
+                            Text(value, color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 if (row.size == 1) Row(Modifier.weight(1f)) {}

@@ -14,6 +14,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -352,7 +357,11 @@ fun AdShieldApp(
                         startDestination = RouteDashboard,
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 760.dp)
+                            .widthIn(max = 760.dp),
+                        enterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(280)) { it / 14 } },
+                        exitTransition = { fadeOut(tween(140)) },
+                        popEnterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(280)) { -it / 14 } },
+                        popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { it / 14 } }
                     ) {
                         composable<RouteDashboard> {
                             DashboardScreen(

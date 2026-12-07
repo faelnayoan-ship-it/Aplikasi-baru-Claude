@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import com.example.plan.PlanUiState
 import com.example.ui.components.PlanStatusCard
+import com.example.ui.components.entrance
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -198,7 +199,7 @@ fun DashboardScreen(
             plan = plan,
             protectionOn = vpnState.status == ProtectionStatus.ON,
             strings = strings,
-            modifier = Modifier.testTag("plan_status_card"),
+            modifier = Modifier.testTag("plan_status_card").entrance(1),
             onClick = onOpenUpgrade
         )
 
@@ -210,7 +211,7 @@ fun DashboardScreen(
             ProtectionStatus.OFF -> AccentGold
         }
         GlassCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().entrance(2),
             cornerRadius = 32.dp,
             accent = heroAccent,
             contentPadding = 20.dp
@@ -326,7 +327,7 @@ fun DashboardScreen(
                         tint = info.third,
                         onClick = action,
                         testTag = "feature_tile_${rowIndex * 2 + colIndex}",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).entrance(3 + rowIndex * 2 + colIndex)
                     )
                 }
             }

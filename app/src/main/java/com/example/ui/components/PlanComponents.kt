@@ -132,18 +132,42 @@ fun PlanStatusCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
-                )
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = if (activeLeft != null || waitLeft != null) JetBrainsMono else null,
-                    color = TextPrimary
-                )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                val unlimited = plan.signedIn && (plan.role == "OWNER" || plan.plan == PlanType.PRO)
+                val ringProgress = when {
+                    unlimited -> 1f
+                    protectionOn && activeLeft != null -> activeLeft / 3_600_000f
+                    waitLeft != null -> 1f - waitLeft / 18_000_000f
+                    else -> 0f
+                }
+                val ringColor = when {
+                    unlimited -> AccentGold
+                    waitLeft != null && !(protectionOn && activeLeft != null) -> com.example.ui.theme.AmberWarning
+                    else -> EmeraldBright
+                }
+                val ringText = when {
+                    unlimited -> "∞"
+                    protectionOn && activeLeft != null -> "${(activeLeft / 60_000L) + 1}m"
+                    waitLeft != null -> "${(waitLeft / 3_600_000L) + 1}j"
+                    else -> "1j"
+                }
+                ProgressRing(progress = ringProgress, size = 56.dp, stroke = 5.dp, color = ringColor) {
+                    Text(ringText, style = MaterialTheme.typography.labelMedium, fontFamily = JetBrainsMono, color = TextPrimary)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = if (activeLeft != null || waitLeft != null) JetBrainsMono else null,
+                        color = TextPrimary
+                    )
+                }
             }
             if (plan.signedIn) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

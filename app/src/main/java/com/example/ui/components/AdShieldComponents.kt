@@ -149,13 +149,13 @@ fun GlassCard(
     val stroke = Brush.linearGradient(
         colors = listOf(edge.copy(alpha = 0.55f), NavyCardBorder.copy(alpha = 0.6f), edge.copy(alpha = 0.18f))
     )
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val clickMod = if (onClick != null) Modifier.bounceClick(onClick = onClick) else Modifier
     Column(
         modifier = modifier
+            .then(clickMod)
             .clip(shape)
             .background(fill)
             .border(1.dp, stroke, shape)
-            .then(clickMod)
             .padding(contentPadding),
         content = content
     )
@@ -171,24 +171,29 @@ fun GradientButton(
     colors: List<Color> = listOf(EmeraldPrimary, AccentGold),
     contentColor: Color = NavyDeep,
     enabled: Boolean = true,
-    height: Dp = 56.dp
+    height: Dp = 56.dp,
+    loading: Boolean = false
 ) {
     val shape = RoundedCornerShape(18.dp)
     val brush = if (enabled) Brush.horizontalGradient(colors)
     else Brush.horizontalGradient(listOf(NavySurfaceVariant, NavySurfaceVariant))
     Box(
         modifier = modifier
+            .bounceClick(enabled = enabled && !loading, onClick = onClick)
             .height(height)
             .clip(shape)
-            .background(brush)
-            .clickable(enabled = enabled, onClick = onClick),
+            .background(brush),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (icon != null) {
+            if (loading) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = contentColor, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp)
+                )
+            } else if (icon != null) {
                 Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
             }
             Text(
@@ -592,14 +597,23 @@ fun MetricStatCard(
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineMedium,
-            fontFamily = JetBrainsMono,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-            maxLines = 1
-        )
+        val numeric = value.toLongOrNull()
+        if (numeric != null) {
+            AnimatedCount(
+                value = numeric,
+                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                maxLines = 1
+            )
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
