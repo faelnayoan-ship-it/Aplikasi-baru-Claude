@@ -25,6 +25,7 @@ import com.example.data.model.BlockResponseMode
 import com.example.data.model.DnsMode
 import com.example.data.model.ProtectionStatus
 import com.example.data.prefs.SettingsSnapshot
+import com.example.plan.AppConfig
 import com.example.plan.GateResult
 import com.example.plan.PlanUiState
 import com.google.firebase.FirebaseNetworkException
@@ -80,6 +81,32 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
 
     val planState: StateFlow<PlanUiState> = planRepo.state
+
+    val backend get() = container.backend
+
+    private val _appConfig = MutableStateFlow(AppConfig())
+    val appConfig: StateFlow<AppConfig> = _appConfig.asStateFlow()
+
+    fun refreshAppConfig() {
+        viewModelScope.launch { runCatching { _appConfig.value = container.backend.loadAppConfig() } }
+    }
+
+    fun applyDns(primary: String, secondary: String) {
+        viewModelScope.launch {
+            settingsRepo.setDnsSettings(DnsMode.CUSTOM, primary, secondary, settings.value.dnsTimeoutMs)
+            container.dnsCache.clear()
+            refreshPrivateDnsOnly()
+        }
+    }
+
+    fun setDnsAutomatic() {
+        viewModelScope.launch {
+            val s = settings.value
+            settingsRepo.setDnsSettings(DnsMode.AUTOMATIC, s.customPrimaryDns, s.customSecondaryDns, s.dnsTimeoutMs)
+            container.dnsCache.clear()
+            refreshPrivateDnsOnly()
+        }
+    }
 
     private val _signInRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** Emitted when protection needs a signed-in account; the UI opens the sign-in screen. */
@@ -148,6 +175,10 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch { planRepo.events.collect { _messages.tryEmit(UiMessage(it)) } }
+        viewModelScope.launch {
+            var last = false
+            planRepo.state.collect { st -> if (st.signedIn && !last) refreshAppConfig(); last = st.signedIn }
+        }
         viewModelScope.launch {
             container.ensureInitialized()
             refreshPrivateDnsOnly()

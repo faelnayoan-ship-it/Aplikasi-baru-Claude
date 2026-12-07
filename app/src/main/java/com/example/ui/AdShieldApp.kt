@@ -61,6 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.toRoute
+import com.example.ui.screens.OwnerPanelScreen
+import com.example.ui.screens.ProFeatureHost
+import com.example.ui.screens.ProHubScreen
+import com.example.ui.screens.UpgradeScreen
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -96,6 +101,10 @@ import kotlinx.serialization.Serializable
 @Serializable object RouteDiagnostic
 @Serializable object RouteAbout
 @Serializable object RouteAccount
+@Serializable object RouteUpgrade
+@Serializable object RouteProHub
+@Serializable data class RouteProFeature(val key: String)
+@Serializable object RouteOwner
 
 private data class TopNavItem(
     val route: Any,
@@ -134,6 +143,7 @@ fun AdShieldApp(
 
     val auth by viewModel.authState.collectAsStateWithLifecycle()
     val planState by viewModel.planState.collectAsStateWithLifecycle()
+    val appConfig by viewModel.appConfig.collectAsStateWithLifecycle()
     var forceAuth by remember { mutableStateOf(false) }
     LaunchedEffect(auth.currentId, auth.guest) { forceAuth = false }
     LaunchedEffect(Unit) { viewModel.signInRequests.collect { forceAuth = true } }
@@ -352,6 +362,8 @@ fun AdShieldApp(
                                 strings = strings,
                                 account = auth.current,
                                 plan = planState,
+                                appConfig = appConfig,
+                                onOpenUpgrade = { navController.navigate(RouteUpgrade) },
                                 onStartProtection = requestStartProtection,
                                 onStopProtection = { viewModel.stopProtection() },
                                 onOpenAccount = { navController.navigate(RouteAccount) },
@@ -399,6 +411,11 @@ fun AdShieldApp(
                                 loadedRulesCount = viewModel.loadedRuleCount,
                                 strings = strings,
                                 account = auth.current,
+                                plan = planState,
+                                isOwner = viewModel.backend.looksLikeOwner(),
+                                onOpenUpgrade = { navController.navigate(RouteUpgrade) },
+                                onOpenPro = { navController.navigate(RouteProHub) },
+                                onOpenOwner = { navController.navigate(RouteOwner) },
                                 onOpenAccount = { navController.navigate(RouteAccount) },
                                 onSetLanguage = { viewModel.setLanguage(it) },
                                 onSetTheme = { viewModel.setTheme(it) },
@@ -466,11 +483,57 @@ fun AdShieldApp(
                             AccountScreen(
                                 strings = strings,
                                 auth = auth,
+                                plan = planState,
                                 onBack = { navController.popBackStack() },
                                 onAddAccount = { forceAuth = true },
                                 onLogout = { viewModel.logout() },
                                 onSwitch = { id, pw, onErr -> viewModel.switchAccount(id, pw, onErr) },
                                 onDelete = { viewModel.deleteAccount(it) }
+                            )
+                        }
+                        composable<RouteUpgrade> {
+                            UpgradeScreen(
+                                backend = viewModel.backend,
+                                plan = planState,
+                                onBack = { navController.popBackStack() },
+                                onNeedSignIn = { forceAuth = true }
+                            )
+                        }
+                        composable<RouteProHub> {
+                            ProHubScreen(
+                                plan = planState,
+                                onBack = { navController.popBackStack() },
+                                onOpen = { navController.navigate(RouteProFeature(it)) },
+                                onUpgrade = { navController.navigate(RouteUpgrade) }
+                            )
+                        }
+                        composable<RouteProFeature> { entry ->
+                            val route = entry.toRoute<RouteProFeature>()
+                            ProFeatureHost(
+                                feature = route.key,
+                                plan = planState,
+                                logs = logs,
+                                appStats = appStats,
+                                dailyStats = dailyStats,
+                                topBlocked = topBlocked,
+                                settings = settings,
+                                vpnState = vpnState,
+                                loadedRules = viewModel.loadedRuleCount,
+                                whitelist = whitelist,
+                                customBlocks = customBlocks,
+                                onBack = { navController.popBackStack() },
+                                onUpgrade = { navController.navigate(RouteUpgrade) },
+                                onApplyDns = { p, s2 -> viewModel.applyDns(p, s2) },
+                                onDnsAuto = { viewModel.setDnsAutomatic() },
+                                onApplyProfile = { a, t, an, m -> viewModel.setCategoryEnabled(a, t, an, m) },
+                                onOpenBlocklist = { navController.navigate(RouteBlocklist) },
+                                onBlockDomain = { d -> viewModel.addCustomBlockDomain(d) }
+                            )
+                        }
+                        composable<RouteOwner> {
+                            OwnerPanelScreen(
+                                backend = viewModel.backend,
+                                onBack = { navController.popBackStack() }
                             )
                         }
                         composable<RouteAbout> {

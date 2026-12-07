@@ -88,6 +88,8 @@ fun DashboardScreen(
     strings: UiStrings,
     account: Account?,
     plan: PlanUiState,
+    appConfig: com.example.plan.AppConfig,
+    onOpenUpgrade: () -> Unit,
     onStartProtection: () -> Unit,
     onStopProtection: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -183,12 +185,21 @@ fun DashboardScreen(
             }
         }
 
+        // ---- Owner announcement / maintenance
+        if (appConfig.maintenance.isNotBlank()) {
+            AlertBannerCard(title = "Pemeliharaan", body = appConfig.maintenance, isError = true)
+        }
+        if (appConfig.announcement.isNotBlank()) {
+            AlertBannerCard(title = "Pengumuman", body = appConfig.announcement, isError = false)
+        }
+
         // ---- Plan (FREE / PRO) status
         PlanStatusCard(
             plan = plan,
             protectionOn = vpnState.status == ProtectionStatus.ON,
             strings = strings,
-            modifier = Modifier.testTag("plan_status_card")
+            modifier = Modifier.testTag("plan_status_card"),
+            onClick = onOpenUpgrade
         )
 
         // ---- Hero card

@@ -28,6 +28,7 @@ data class PlanUiState(
     val signedIn: Boolean = false,
     val plan: PlanType = PlanType.FREE,
     val proUntilMs: Long? = null,
+    val proStartMs: Long? = null,
     val limitElapsedMs: Long? = null,
     val nextFreeElapsedMs: Long? = null
 )
@@ -88,11 +89,13 @@ class PlanRepository(private val context: Context) {
             if (snap == null || !snap.exists()) return@addSnapshotListener
             val planName = snap.getString("plan")
             val until = snap.getTimestamp("proUntil")?.toDate()?.time
+            val started = snap.getTimestamp("proStart")?.toDate()?.time
             // Display only: the real decision is made by authorize() with the server clock.
             val isPro = planName == "PRO" && until != null && until > System.currentTimeMillis()
             _state.value = _state.value.copy(
                 plan = if (isPro) PlanType.PRO else PlanType.FREE,
-                proUntilMs = if (isPro) until else null
+                proUntilMs = if (isPro) until else null,
+                proStartMs = if (isPro) started else null
             )
         }
     }

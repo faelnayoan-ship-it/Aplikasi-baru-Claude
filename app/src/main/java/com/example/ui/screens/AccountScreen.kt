@@ -61,6 +61,7 @@ import com.example.ui.theme.TextSecondary
 fun AccountScreen(
     strings: UiStrings,
     auth: AuthState,
+    plan: com.example.plan.PlanUiState,
     onBack: () -> Unit,
     onAddAccount: () -> Unit,
     onLogout: () -> Unit,
@@ -149,6 +150,7 @@ fun AccountScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            PlanInfoCard(plan)
             // ---- profile card
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),

@@ -74,7 +74,8 @@ fun PlanStatusCard(
     plan: PlanUiState,
     protectionOn: Boolean,
     strings: UiStrings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -119,6 +120,7 @@ fun PlanStatusCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 24.dp,
         accent = if (plan.plan == PlanType.PRO) AccentGold else EmeraldBright,
+        onClick = onClick,
         contentPadding = 16.dp
     ) {
         Row(

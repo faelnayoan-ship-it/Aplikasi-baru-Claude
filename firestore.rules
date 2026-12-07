@@ -5,9 +5,22 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
 
+    // Owner: only the verified Google account of the app owner. Checked here on the server for every request.
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'faelnayoan@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function plans() { return get(/databases/$(database)/documents/config/plans).data; }
+    function validPlan(days, amount) {
+      return plans().options[string(days)].enabled == true
+        && plans().options[string(days)].price == amount;
+    }
+
+    // ------------------------------------------------------------- users
     match /users/{uid} {
-      // User may read only their own profile. Plan fields can NEVER be written by the client.
-      allow read: if isSelf(uid);
+      allow read: if isSelf(uid) || isOwner();
 
       allow create: if isSelf(uid)
         && request.resource.data.keys().hasOnly(['email', 'name', 'plan', 'status', 'createdAt', 'lastSeen'])
@@ -16,15 +29,16 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.lastSeen == request.time;
 
-      // Only harmless fields may change. plan / status / proUntil are untouchable from the app.
-      allow update: if isSelf(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'name'])
-        && request.resource.data.lastSeen == request.time;
+      // A normal user can only touch lastSeen / name. plan, status, proUntil, proStart are untouchable.
+      allow update: if (isSelf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'name'])
+          && request.resource.data.lastSeen == request.time)
+        || isOwner();
 
       allow delete: if false;
 
-      // FREE quota: 1 hour window, next start allowed only 6 hours after the previous start (1h + 5h wait).
-      // All time values are compared against request.time (server clock), so changing the phone clock is useless.
+      // FREE quota: 1h window, a new start is only accepted 6h (1h + 5h wait) after the previous start,
+      // measured with the server clock (request.time).
       match /quota/free {
         allow read: if isSelf(uid);
 
@@ -41,7 +55,56 @@ service cloud.firestore {
       }
     }
 
-    // Everything else is closed.
+    // ------------------------------------------------------------- config (prices, payment numbers, announcement)
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // ------------------------------------------------------------- payments
+    match /payments/{pid} {
+      allow read: if isOwner() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      // A user can only create a PENDING request for themselves, with the CURRENT owner-set price.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'days', 'amount', 'method', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.method in ['DANA', 'GOPAY']
+        && validPlan(request.resource.data.days, request.resource.data.amount)
+        && existsAfter(/databases/$(database)/documents/proofs/$(pid));
+
+      // Only the owner, only from PENDING (blocks replaying an approval), only the review fields.
+      allow update: if isOwner()
+        && resource.data.status == 'PENDING'
+        && request.resource.data.status in ['APPROVED', 'REJECTED', 'EXPIRED']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reason', 'reviewedAt', 'reviewedBy']);
+
+      allow delete: if false;
+    }
+
+    // Payment proof images (small compressed JPEG as base64).
+    match /proofs/{pid} {
+      allow read: if isOwner() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'data', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 700000;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------- audit log (append only, owner only)
+    match /audit/{aid} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.actor == request.auth.token.email
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

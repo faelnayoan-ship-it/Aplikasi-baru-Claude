@@ -106,6 +106,11 @@ fun SettingsHomeScreen(
     loadedRulesCount: Int,
     strings: UiStrings,
     account: Account?,
+    plan: com.example.plan.PlanUiState,
+    isOwner: Boolean,
+    onOpenUpgrade: () -> Unit,
+    onOpenPro: () -> Unit,
+    onOpenOwner: () -> Unit,
     onOpenAccount: () -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetTheme: (String) -> Unit,
@@ -139,6 +144,28 @@ fun SettingsHomeScreen(
             fontWeight = FontWeight.Bold,
             color = TextPrimary
         )
+
+        // ---- plan (FREE / PRO), PRO features, owner
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 26.dp,
+            contentPadding = 16.dp
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Paket langganan", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                com.example.ui.components.PlanBadge(plan.plan)
+            }
+            if (plan.plan == com.example.plan.PlanType.PRO) {
+                Text("Berakhir: ${com.example.ui.components.formatDateTime(plan.proUntilMs)}", color = TextSecondary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = onOpenUpgrade) { Text(if (plan.plan == com.example.plan.PlanType.PRO) "Perpanjang" else "Upgrade ke PRO") }
+                androidx.compose.material3.OutlinedButton(onClick = onOpenPro) { Text("Fitur PRO") }
+            }
+            if (isOwner) {
+                androidx.compose.material3.OutlinedButton(onClick = onOpenOwner) { Text("Owner Panel") }
+            }
+        }
 
         // ---- profile
         GlassCard(
