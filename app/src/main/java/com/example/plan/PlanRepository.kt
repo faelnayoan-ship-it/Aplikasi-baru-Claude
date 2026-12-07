@@ -133,15 +133,22 @@ class PlanRepository(private val context: Context) {
             ?: throw IllegalStateException("No server time")
     }
 
+    private fun anchorPayload(uid: String, boot: Int, limit: Long, next: Long, plan: String) = "$uid|$boot|$limit|$next|$plan"
+
     fun cachedAllowed(): GateResult.Allowed? {
         val user = auth.currentUser ?: return null
-        if (prefs.getString("uid", null) != user.uid) return null
-        if (prefs.getInt("boot", -2) != bootCount()) return null
+        val uid = prefs.getString("uid", null) ?: return null
+        if (uid != user.uid) return null
+        val boot = prefs.getInt("boot", -2)
+        if (boot != bootCount()) return null
         val limit = prefs.getLong("limit", 0L)
+        val nextRaw = prefs.getLong("next", 0L)
+        val planName = prefs.getString("plan", "FREE") ?: "FREE"
+        // A tampered / copied / restored anchor has no valid signature and is ignored.
+        if (!AnchorSigner.verify(anchorPayload(uid, boot, limit, nextRaw, planName), prefs.getString("sig", null))) return null
         if (limit <= SystemClock.elapsedRealtime()) return null
-        val next = prefs.getLong("next", 0L).takeIf { it > 0L }
-        val plan = if (prefs.getString("plan", "FREE") == "PRO") PlanType.PRO else PlanType.FREE
-        return GateResult.Allowed(plan, limit, next)
+        val plan = if (planName == "PRO") PlanType.PRO else PlanType.FREE
+        return GateResult.Allowed(plan, limit, nextRaw.takeIf { it > 0L })
     }
 
     /**
@@ -179,7 +186,8 @@ class PlanRepository(private val context: Context) {
         if (profile.getString("status") == "SUSPENDED") return GateResult.Suspended
 
         val proUntil = profile.getTimestamp("proUntil")?.toDate()?.time
-        if (profile.getString("plan") == "PRO" && proUntil != null && proUntil > serverNow) {
+        if (QuotaPolicy.isProActive(profile.getString("plan"), proUntil, serverNow)) {
+            proUntil!!
             val allowed = GateResult.Allowed(PlanType.PRO, beforeElapsed + (proUntil - serverNow), null)
             save(uid, allowed)
             publish(allowed)
@@ -189,26 +197,24 @@ class PlanRepository(private val context: Context) {
         // FREE quota
         val quota = db.collection("users").document(uid).collection("quota").document("free")
         val existing = quota.get(Source.SERVER).await().getTimestamp("startedAt")?.toDate()?.time
-        if (existing != null) {
-            val windowEnd = existing + FREE_WINDOW_MS
-            val nextStart = existing + FREE_CYCLE_MS
-            if (serverNow < windowEnd) {
+        when (val decision = QuotaPolicy.decide(serverNow, existing)) {
+            is QuotaPolicy.Decision.InWindow -> {
                 val allowed = GateResult.Allowed(
                     PlanType.FREE,
-                    beforeElapsed + (windowEnd - serverNow),
-                    beforeElapsed + (nextStart - serverNow)
+                    beforeElapsed + decision.remainingMs,
+                    beforeElapsed + decision.untilNextStartMs
                 )
                 save(uid, allowed); publish(allowed)
                 return allowed
             }
-            if (serverNow < nextStart) {
-                val wait = nextStart - serverNow
+            is QuotaPolicy.Decision.Cooldown -> {
                 _state.value = _state.value.copy(
                     limitElapsedMs = null,
-                    nextFreeElapsedMs = SystemClock.elapsedRealtime() + wait
+                    nextFreeElapsedMs = SystemClock.elapsedRealtime() + decision.waitMs
                 )
-                return GateResult.Cooldown(wait)
+                return GateResult.Cooldown(decision.waitMs)
             }
+            QuotaPolicy.Decision.StartNew -> Unit
         }
 
         // Start a new FREE window. The rules only accept it if >= 6h passed since the previous start.
@@ -246,12 +252,16 @@ class PlanRepository(private val context: Context) {
     }
 
     private fun save(uid: String, allowed: GateResult.Allowed) {
+        val boot = bootCount()
+        val next = allowed.nextFreeElapsedMs ?: 0L
+        val sig = AnchorSigner.sign(anchorPayload(uid, boot, allowed.limitElapsedMs, next, allowed.plan.name))
         prefs.edit()
             .putString("uid", uid)
-            .putInt("boot", bootCount())
+            .putInt("boot", boot)
             .putLong("limit", allowed.limitElapsedMs)
-            .putLong("next", allowed.nextFreeElapsedMs ?: 0L)
+            .putLong("next", next)
             .putString("plan", allowed.plan.name)
+            .putString("sig", sig)
             .apply()
     }
 

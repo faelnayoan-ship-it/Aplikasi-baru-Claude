@@ -21,8 +21,7 @@ Teks sumber = bahasa Inggris. Tiap bahasa ada di `app/src/main/java/com/example/
 Di kode, gunakan `strings.t("English text")` atau `strings.t("Hello, {0}", nama)`.
 
 ## Catatan keamanan akun
-Akun disimpan lokal di perangkat (DataStore), kata sandi di-hash PBKDF2 + salt, dan dikecualikan dari backup.
-Tidak ada server; ini bukan sinkronisasi cloud.
+Akun memakai Firebase Authentication (Email/Password dan Google). Profil (email, nama, paket) dan kuota FREE disimpan di Cloud Firestore; paket dan status hanya bisa diubah Owner lewat aturan keamanan Firestore (`firestore.rules`). Kata sandi dikelola Firebase, tidak disimpan di aplikasi. Domain dan riwayat penelusuran tidak dikirim ke server.
 
 ## Build
 Buka di Android Studio (Open), Sync Gradle, jalankan. Hapus baris `signingConfig = signingConfigs.getByName("debugConfig")` bila diminta README lama.

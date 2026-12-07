@@ -190,8 +190,8 @@ fun AboutScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             InfoSectionCard(
-                title = "ADSHIELD (Free & Local)",
-                body = strings.t("ADSHIELD is a local VpnService-based system-wide ad and tracker blocker. All filtering runs 100% on-device with zero external telemetry, optional local-only accounts, no subscriptions, and no in-app ads.")
+                title = "ADSHIELD (FREE & PRO)",
+                body = strings.t("ADSHIELD is a VpnService-based system-wide ad and tracker blocker. All DNS filtering runs on your device. An account (Firebase) is used only for your FREE/PRO plan: email, name, plan and quota times are stored on the server. Your browsing history and domains never leave the device. There are no in-app ads.")
             )
 
             InfoSectionCard(

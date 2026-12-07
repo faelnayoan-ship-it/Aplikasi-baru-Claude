@@ -168,7 +168,7 @@ fun AccountScreen(
                         Text(current.email, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill(if (current.isGoogle) strings.t("Google account") else strings.t("Email account"))
-                            Pill(strings.t("Stored only on this device"))
+                            Pill(strings.t("Cloud account (Firebase)"))
                         }
                     } else {
                         Text(strings.t("Guest mode"), style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)

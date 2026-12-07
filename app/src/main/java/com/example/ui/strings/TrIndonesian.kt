@@ -3,6 +3,8 @@ package com.example.ui.strings
 // GENERATED translation table: English source text -> Indonesian.
 internal object TrIndonesian {
     val map: Map<String, String> = mapOf(
+        "ADSHIELD is a VpnService-based system-wide ad and tracker blocker. All DNS filtering runs on your device. An account (Firebase) is used only for your FREE/PRO plan: email, name, plan and quota times are stored on the server. Your browsing history and domains never leave the device. There are no in-app ads." to "ADSHIELD adalah pemblokir iklan dan tracker tingkat sistem berbasis VpnService. Seluruh pemfilteran DNS berjalan di perangkat Anda. Akun (Firebase) hanya dipakai untuk paket FREE/PRO: email, nama, paket, dan waktu kuota disimpan di server. Riwayat penelusuran dan domain Anda tidak pernah meninggalkan perangkat. Tidak ada iklan di dalam aplikasi.",
+        "Cloud account (Firebase)" to "Akun cloud (Firebase)",
         "Sign in required" to "Perlu masuk akun",
         "Sign in to use FREE or PRO protection." to "Masuk ke akun untuk memakai perlindungan FREE atau PRO.",
         "PRO plan active" to "Paket PRO aktif",
