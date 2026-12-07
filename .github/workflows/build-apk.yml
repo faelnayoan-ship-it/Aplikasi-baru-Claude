@@ -38,7 +38,6 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
-        continue-on-error: true
 
       - name: Build debug APK
         env:
