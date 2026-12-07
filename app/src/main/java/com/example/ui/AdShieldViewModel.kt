@@ -36,7 +36,9 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import com.example.diagnostics.CheckOutcome
 import com.example.diagnostics.DiagnosticCheckItem
 import com.example.ui.strings.AppStringsProvider
@@ -107,6 +109,14 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
             refreshPrivateDnsOnly()
         }
     }
+
+    private val _authBusy = MutableStateFlow(false)
+    /** True while a sign-in / sign-up request is running; the UI shows progress and ignores extra taps. */
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
+
+    private val _googleRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Emitted when switching to a Google account needs the Google account picker. */
+    val googleRequests: SharedFlow<Unit> = _googleRequests.asSharedFlow()
 
     private val _signInRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** Emitted when protection needs a signed-in account; the UI opens the sign-in screen. */
@@ -317,6 +327,7 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun register(name: String, email: String, password: String, confirm: String, onError: (AuthError) -> Unit) {
+        if (_authBusy.value) return
         viewModelScope.launch {
             val cleanName = name.trim()
             val cleanEmail = com.example.auth.AccountRepository.normalizeEmail(email)
@@ -328,34 +339,50 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
                 else -> null
             }
             if (invalid != null) { onError(invalid); return@launch }
+            _authBusy.value = true
             try {
-                val user = firebaseAuth.createUserWithEmailAndPassword(cleanEmail, password).await().user
-                    ?: throw IllegalStateException("No user")
-                runCatching {
-                    user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()).await()
+                withTimeout(30_000) {
+                    val user = firebaseAuth.createUserWithEmailAndPassword(cleanEmail, password).await().user
+                        ?: throw IllegalStateException("No user")
+                    runCatching {
+                        user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()).await()
+                    }
+                    accountRepo.upsertFirebaseAccount(user.uid, cleanName, cleanEmail, null, false)
+                    _messages.tryEmit(UiMessage("Account created. Welcome!"))
+                    viewModelScope.launch { planRepo.onSignedIn() } // profile document is created in the background
                 }
-                accountRepo.upsertFirebaseAccount(user.uid, cleanName, cleanEmail, null, false)
-                planRepo.onSignedIn()
-                _messages.tryEmit(UiMessage("Account created. Welcome!"))
+            } catch (e: TimeoutCancellationException) {
+                onError(AuthError.NETWORK)
             } catch (e: Exception) {
                 onError(mapFirebaseError(e))
+            } finally {
+                _authBusy.value = false
             }
         }
     }
 
     fun login(email: String, password: String, onError: (AuthError) -> Unit) {
+        if (_authBusy.value) return
         viewModelScope.launch {
             val cleanEmail = com.example.auth.AccountRepository.normalizeEmail(email)
             if (!com.example.auth.AccountRepository.isValidEmail(cleanEmail)) { onError(AuthError.INVALID_EMAIL); return@launch }
+            if (password.isEmpty()) { onError(AuthError.WRONG_CREDENTIALS); return@launch }
+            _authBusy.value = true
             try {
-                val user = firebaseAuth.signInWithEmailAndPassword(cleanEmail, password).await().user
-                    ?: throw IllegalStateException("No user")
-                val name = user.displayName ?: cleanEmail.substringBefore('@')
-                accountRepo.upsertFirebaseAccount(user.uid, name, cleanEmail, null, false)
-                planRepo.onSignedIn()
-                _messages.tryEmit(UiMessage("Signed in as {0}", listOf(cleanEmail)))
+                withTimeout(30_000) {
+                    val user = firebaseAuth.signInWithEmailAndPassword(cleanEmail, password).await().user
+                        ?: throw IllegalStateException("No user")
+                    val name = user.displayName ?: cleanEmail.substringBefore('@')
+                    accountRepo.upsertFirebaseAccount(user.uid, name, cleanEmail, null, false)
+                    _messages.tryEmit(UiMessage("Signed in as {0}", listOf(cleanEmail)))
+                    viewModelScope.launch { planRepo.onSignedIn() }
+                }
+            } catch (e: TimeoutCancellationException) {
+                onError(AuthError.NETWORK)
             } catch (e: Exception) {
                 onError(mapFirebaseError(e))
+            } finally {
+                _authBusy.value = false
             }
         }
     }
@@ -381,7 +408,7 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
                         accountRepo.makeCurrent(id)
                         _messages.tryEmit(UiMessage("Signed in as {0}", listOf(target.name)))
                     } else {
-                        _messages.tryEmit(UiMessage("Use Continue with Google to switch to this account."))
+                        _googleRequests.tryEmit(Unit)
                     }
                 }
                 else -> {
@@ -393,34 +420,57 @@ class AdShieldViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun onGoogleResult(outcome: GoogleSignInHelper.Outcome) {
+    /** Runs the whole Google flow (account picker, then Firebase) with one busy flag and a timeout. */
+    fun googleSignIn(pick: suspend () -> GoogleSignInHelper.Outcome) {
+        if (_authBusy.value) return
         viewModelScope.launch {
-            when (outcome) {
-                is GoogleSignInHelper.Outcome.Success -> {
-                    val token = outcome.idToken
-                    if (token == null) {
-                        _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf("no token")))
-                        return@launch
-                    }
-                    try {
-                        val user = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await().user
-                            ?: throw IllegalStateException("No user")
-                        val acc = accountRepo.upsertFirebaseAccount(
-                            user.uid, outcome.name, outcome.email, outcome.photoUrl, true
-                        )
-                        planRepo.onSignedIn()
-                        _messages.tryEmit(UiMessage("Signed in as {0}", listOf(acc.name)))
-                    } catch (e: Exception) {
-                        _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(e.message ?: "error")))
-                    }
-                }
-                GoogleSignInHelper.Outcome.NotConfigured ->
-                    _messages.tryEmit(UiMessage("Google Sign-In is not configured yet. Set GOOGLE_WEB_CLIENT_ID (see README)."))
-                GoogleSignInHelper.Outcome.Cancelled ->
-                    _messages.tryEmit(UiMessage("Google sign-in was cancelled"))
-                is GoogleSignInHelper.Outcome.Failure ->
-                    _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(outcome.message)))
+            _authBusy.value = true
+            try {
+                val outcome = withTimeout(90_000) { pick() }
+                handleGoogle(outcome)
+            } catch (e: TimeoutCancellationException) {
+                _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf("timeout")))
+            } catch (e: Exception) {
+                _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(e.message ?: "error")))
+            } finally {
+                _authBusy.value = false
             }
+        }
+    }
+
+    fun onGoogleResult(outcome: GoogleSignInHelper.Outcome) {
+        if (_authBusy.value) return
+        viewModelScope.launch {
+            _authBusy.value = true
+            try { handleGoogle(outcome) } finally { _authBusy.value = false }
+        }
+    }
+
+    private suspend fun handleGoogle(outcome: GoogleSignInHelper.Outcome) {
+        when (outcome) {
+            is GoogleSignInHelper.Outcome.Success -> {
+                val token = outcome.idToken
+                if (token == null) {
+                    _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf("no token")))
+                    return
+                }
+                try {
+                    val user = withTimeout(30_000) {
+                        firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await().user
+                    } ?: throw IllegalStateException("No user")
+                    val acc = accountRepo.upsertFirebaseAccount(user.uid, outcome.name, outcome.email, outcome.photoUrl, true)
+                    _messages.tryEmit(UiMessage("Signed in as {0}", listOf(acc.name)))
+                    viewModelScope.launch { planRepo.onSignedIn() }
+                } catch (e: Exception) {
+                    _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(e.message ?: "error")))
+                }
+            }
+            GoogleSignInHelper.Outcome.NotConfigured ->
+                _messages.tryEmit(UiMessage("Google Sign-In is not configured yet. Set GOOGLE_WEB_CLIENT_ID (see README)."))
+            GoogleSignInHelper.Outcome.Cancelled ->
+                _messages.tryEmit(UiMessage("Google sign-in was cancelled"))
+            is GoogleSignInHelper.Outcome.Failure ->
+                _messages.tryEmit(UiMessage("Google sign-in failed: {0}", listOf(outcome.message)))
         }
     }
 

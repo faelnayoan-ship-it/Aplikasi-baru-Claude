@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // OWNER: the verified Google account of the app owner. Unlimited, can manage roles.
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'faelnayoan@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // STAFF roles are documents staff/{uid} that only the owner can write.
+    function hasStaff() { return signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)); }
+    function staffRole() { return hasStaff() ? get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role : 'NONE'; }
+    function isAdmin() { return isOwner() || staffRole() == 'ADMIN'; }
+    function isFinance() { return isAdmin() || staffRole() == 'FINANCE'; }
+
+    function plans() { return get(/databases/$(database)/documents/config/plans).data; }
+    function validPlan(days, amount) {
+      return plans().options[string(days)].enabled == true
+        && plans().options[string(days)].price == amount;
+    }
+
+    // ------------------------------------------------------------- users
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isFinance();
+
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['email', 'name', 'plan', 'status', 'createdAt', 'lastSeen'])
+        && request.resource.data.plan == 'FREE'
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastSeen == request.time;
+
+      allow update:
+        // normal user: only lastSeen / name
+        if (isSelf(uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'name'])
+            && request.resource.data.lastSeen == request.time)
+        // owner: anything
+        || isOwner()
+        // admin: plan fields + status, never on their own account
+        || (isAdmin() && request.auth.uid != uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan', 'proUntil', 'proStart', 'status']))
+        // finance: plan fields only, never on their own account
+        || (isFinance() && request.auth.uid != uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan', 'proUntil', 'proStart']));
+
+      allow delete: if false;
+
+      // FREE quota: 1h window, next start only 6h (1h + 5h wait) after the previous start, by server clock.
+      match /quota/free {
+        allow read: if isSelf(uid);
+        allow create: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['startedAt'])
+          && request.resource.data.startedAt == request.time;
+        allow update: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['startedAt'])
+          && request.resource.data.startedAt == request.time
+          && request.time >= resource.data.startedAt + duration.value(6, 'h');
+        allow delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------- staff roles (owner only)
+    match /staff/{uid} {
+      allow get: if isSelf(uid) || isOwner();
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['email', 'role', 'grantedBy', 'grantedAt'])
+        && request.resource.data.role in ['ADMIN', 'FINANCE']
+        && request.resource.data.grantedAt == request.time;
+      allow delete: if isOwner();
+    }
+
+    // ------------------------------------------------------------- config (prices, payment numbers, announcement)
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // ------------------------------------------------------------- payments
+    match /payments/{pid} {
+      allow read: if isFinance() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'days', 'amount', 'method', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.method in ['DANA', 'GOPAY']
+        && validPlan(request.resource.data.days, request.resource.data.amount)
+        && existsAfter(/databases/$(database)/documents/proofs/$(pid));
+
+      // Only from PENDING (blocks replaying an approval), only the review fields,
+      // and staff can never review their own payment (the owner may).
+      allow update: if isFinance()
+        && (isOwner() || resource.data.uid != request.auth.uid)
+        && resource.data.status == 'PENDING'
+        && request.resource.data.status in ['APPROVED', 'REJECTED', 'EXPIRED']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reason', 'reviewedAt', 'reviewedBy']);
+
+      allow delete: if false;
+    }
+
+    match /proofs/{pid} {
+      allow read: if isFinance() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'data', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 700000;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------- audit log (append only)
+    match /audit/{aid} {
+      allow read: if isAdmin();
+      allow create: if isFinance()
+        && request.resource.data.actor == request.auth.token.email
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

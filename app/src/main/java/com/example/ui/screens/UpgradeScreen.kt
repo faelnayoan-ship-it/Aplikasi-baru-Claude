@@ -69,7 +69,9 @@ fun PlanInfoCard(plan: PlanUiState, modifier: Modifier = Modifier) {
             Text("Paket Anda", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
             PlanBadge(plan.plan)
         }
-        if (plan.plan == PlanType.PRO) {
+        if (plan.role == "OWNER") {
+            Text("Akun Owner: akses penuh tanpa batas waktu.", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+        } else if (plan.plan == PlanType.PRO) {
             Text("Mulai: ${formatDate(plan.proStartMs)}", color = TextSecondary)
             Text("Berakhir: ${formatDateTime(plan.proUntilMs)}", color = TextPrimary, fontWeight = FontWeight.SemiBold)
             Text("Setelah berakhir akun kembali ke FREE. Statistik dan pengaturan tetap aman.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -134,7 +136,7 @@ fun UpgradeScreen(
             mine = backend.myPayments()
             if (selectedDays == null) selectedDays = plans.firstOrNull()?.days
         } catch (e: Exception) {
-            error = "Tidak dapat memuat data dari server. Periksa internet lalu coba lagi."
+            error = backend.friendly(e)
         }
         loading = false
     }
@@ -221,7 +223,7 @@ fun UpgradeScreen(
                                         reload++
                                     }
                                 } catch (e: Exception) {
-                                    info = "Gagal mengirim. Pastikan harga paket belum berubah, lalu coba lagi."
+                                    info = "Gagal mengirim: " + backend.friendly(e)
                                 }
                                 submitting = false
                             }

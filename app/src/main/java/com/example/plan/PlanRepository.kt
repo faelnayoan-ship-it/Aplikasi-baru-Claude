@@ -29,6 +29,8 @@ data class PlanUiState(
     val plan: PlanType = PlanType.FREE,
     val proUntilMs: Long? = null,
     val proStartMs: Long? = null,
+    /** OWNER, ADMIN, FINANCE or null (normal user). */
+    val role: String? = null,
     val limitElapsedMs: Long? = null,
     val nextFreeElapsedMs: Long? = null
 )
@@ -66,6 +68,7 @@ class PlanRepository(private val context: Context) {
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     private var profileListener: ListenerRegistration? = null
+    private var staffListener: ListenerRegistration? = null
     private var listenedUid: String? = null
 
     init {
@@ -77,14 +80,22 @@ class PlanRepository(private val context: Context) {
     private fun onAuthChanged(user: FirebaseUser?) {
         profileListener?.remove()
         profileListener = null
+        staffListener?.remove()
+        staffListener = null
         listenedUid = null
         if (user == null) {
             clearAnchor()
             _state.value = PlanUiState(signedIn = false)
             return
         }
-        _state.value = _state.value.copy(signedIn = true)
+        _state.value = _state.value.copy(signedIn = true, role = if (isOwnerAccount(user)) "OWNER" else null)
         listenedUid = user.uid
+        if (!isOwnerAccount(user)) {
+            staffListener = db.collection("staff").document(user.uid).addSnapshotListener { snap, _ ->
+                val r = snap?.getString("role")?.takeIf { snap.exists() }
+                _state.value = _state.value.copy(role = r)
+            }
+        }
         profileListener = db.collection("users").document(user.uid).addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
             val planName = snap.getString("plan")
@@ -99,6 +110,9 @@ class PlanRepository(private val context: Context) {
             )
         }
     }
+
+    private fun isOwnerAccount(user: FirebaseUser): Boolean =
+        user.isEmailVerified && user.email.equals(BackendRepository.OWNER_EMAIL, ignoreCase = true)
 
     /** Call right after a successful Firebase sign-in: creates the profile document (always FREE). */
     suspend fun onSignedIn() {
@@ -173,6 +187,13 @@ class PlanRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             GateResult.Offline
+        }.let { result ->
+            // The owner is never locked out, even when the server cannot be reached.
+            if (result is GateResult.Offline && isOwnerAccount(user)) {
+                val allowed = GateResult.Allowed(PlanType.PRO, SystemClock.elapsedRealtime() + OWNER_OFFLINE_MS, null)
+                save(user.uid, allowed); publish(allowed)
+                allowed
+            } else result
         }
     }
 
@@ -184,6 +205,26 @@ class PlanRepository(private val context: Context) {
 
         val profile = db.collection("users").document(uid).get(Source.SERVER).await()
         if (profile.getString("status") == "SUSPENDED") return GateResult.Suspended
+
+        // OWNER: unlimited. Make sure the server profile says PRO until 2099 (the rules let only the owner do this).
+        if (isOwnerAccount(user)) {
+            val ownerUntil = BackendRepository.LIFETIME_UNTIL_MS
+            val current = profile.getTimestamp("proUntil")?.toDate()?.time
+            if (profile.getString("plan") != "PRO" || current == null || current < ownerUntil - 1000L * 60 * 60 * 24) {
+                runCatching {
+                    db.collection("users").document(uid).update(
+                        mapOf(
+                            "plan" to "PRO",
+                            "proUntil" to com.google.firebase.Timestamp(java.util.Date(ownerUntil)),
+                            "proStart" to com.google.firebase.Timestamp(java.util.Date(serverNow))
+                        )
+                    ).await()
+                }
+            }
+            val allowed = GateResult.Allowed(PlanType.PRO, beforeElapsed + (ownerUntil - serverNow), null)
+            save(uid, allowed); publish(allowed)
+            return allowed
+        }
 
         val proUntil = profile.getTimestamp("proUntil")?.toDate()?.time
         if (QuotaPolicy.isProActive(profile.getString("plan"), proUntil, serverNow)) {
@@ -277,6 +318,7 @@ class PlanRepository(private val context: Context) {
         runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
 
     companion object {
+        const val OWNER_OFFLINE_MS = 12L * 60L * 60L * 1000L
         const val FREE_WINDOW_MS = 60L * 60L * 1000L          // 1 hour of protection
         const val FREE_CYCLE_MS = 6L * 60L * 60L * 1000L      // 1h use + 5h wait
     }

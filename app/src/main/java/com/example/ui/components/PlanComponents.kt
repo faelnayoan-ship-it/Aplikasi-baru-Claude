@@ -93,6 +93,10 @@ fun PlanStatusCard(
     val headline: String
     val detail: String
     when {
+        plan.signedIn && plan.role == "OWNER" -> {
+            headline = strings.t("Owner account")
+            detail = strings.t("Unlimited protection, no time limit")
+        }
         !plan.signedIn -> {
             headline = strings.t("Sign in required")
             detail = strings.t("Sign in to use FREE or PRO protection.")
@@ -141,7 +145,12 @@ fun PlanStatusCard(
                     color = TextPrimary
                 )
             }
-            if (plan.signedIn) PlanBadge(plan = plan.plan)
+            if (plan.signedIn) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    plan.role?.let { StatusChip(it, AccentGold) }
+                    PlanBadge(plan = plan.plan)
+                }
+            }
         }
     }
 }

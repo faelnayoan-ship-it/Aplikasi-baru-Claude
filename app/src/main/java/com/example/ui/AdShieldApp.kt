@@ -171,7 +171,7 @@ fun AdShieldApp(
     }
     val launchGoogle: () -> Unit = {
         if (GoogleSignInHelper.isConfigured) {
-            scope.launch { viewModel.onGoogleResult(GoogleSignInHelper.signIn(context)) }
+            viewModel.googleSignIn { GoogleSignInHelper.signIn(context) }
         } else {
             val launched = runCatching {
                 @Suppress("DEPRECATION")
@@ -185,6 +185,8 @@ fun AdShieldApp(
             }
         }
     }
+    LaunchedEffect(Unit) { viewModel.googleRequests.collect { launchGoogle() } }
+    val authBusy by viewModel.authBusy.collectAsStateWithLifecycle()
     val showAuth = auth.needsAuth || forceAuth
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -266,7 +268,8 @@ fun AdShieldApp(
             onLogin = { e, p, onErr -> viewModel.login(e, p, onErr) },
             onRegister = { n, e, p, c, onErr -> viewModel.register(n, e, p, c, onErr) },
             onGoogle = launchGoogle,
-            onGuest = { viewModel.continueAsGuest(); forceAuth = false }
+            onGuest = { viewModel.continueAsGuest(); forceAuth = false },
+            busy = authBusy
         )
     } else
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -412,7 +415,7 @@ fun AdShieldApp(
                                 strings = strings,
                                 account = auth.current,
                                 plan = planState,
-                                isOwner = viewModel.backend.looksLikeOwner(),
+                                isOwner = planState.role != null,
                                 onOpenUpgrade = { navController.navigate(RouteUpgrade) },
                                 onOpenPro = { navController.navigate(RouteProHub) },
                                 onOpenOwner = { navController.navigate(RouteOwner) },
@@ -533,6 +536,7 @@ fun AdShieldApp(
                         composable<RouteOwner> {
                             OwnerPanelScreen(
                                 backend = viewModel.backend,
+                                role = planState.role,
                                 onBack = { navController.popBackStack() }
                             )
                         }

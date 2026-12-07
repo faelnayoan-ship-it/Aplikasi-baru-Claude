@@ -90,7 +90,8 @@ fun AuthScreen(
     onLogin: (String, String, (AuthError) -> Unit) -> Unit,
     onRegister: (String, String, String, String, (AuthError) -> Unit) -> Unit,
     onGoogle: () -> Unit,
-    onGuest: () -> Unit
+    onGuest: () -> Unit,
+    busy: Boolean = false
 ) {
     var tab by remember { mutableIntStateOf(0) } // 0 = sign in, 1 = sign up
     var name by remember { mutableStateOf("") }
@@ -295,7 +296,12 @@ fun AuthScreen(
                     }
 
                     GradientButton(
-                        text = if (tab == 0) strings.t("Sign In") else strings.t("Create Account"),
+                        text = when {
+                            busy -> "Memproses..."
+                            tab == 0 -> strings.t("Sign In")
+                            else -> strings.t("Create Account")
+                        },
+                        enabled = !busy,
                         onClick = {
                             error = null
                             if (tab == 0) {
@@ -324,7 +330,7 @@ fun AuthScreen(
                             .height(54.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.White)
-                            .clickable(onClick = onGoogle)
+                            .clickable(enabled = !busy, onClick = onGoogle)
                             .testTag("auth_google"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center

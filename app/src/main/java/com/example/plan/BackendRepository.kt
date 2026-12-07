@@ -50,6 +50,8 @@ data class AdminUser(
         plan == "PRO" && proUntilMs != null && proUntilMs > now
 }
 
+data class StaffEntry(val uid: String, val email: String, val role: String, val grantedBy: String, val grantedAtMs: Long)
+
 data class AuditEntry(val actor: String, val action: String, val target: String, val reason: String, val atMs: Long)
 
 data class OwnerStats(
@@ -80,6 +82,40 @@ class BackendRepository {
     fun looksLikeOwner(): Boolean {
         val u = auth.currentUser ?: return false
         return u.email.equals(OWNER_EMAIL, ignoreCase = true) && u.isEmailVerified
+    }
+
+    /** Human readable reason for a failed backend call (shown in the Owner Panel and the payment screen). */
+    fun friendly(e: Throwable): String {
+        val code = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+        return when (code) {
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Ditolak server (PERMISSION_DENIED). Penyebab paling umum: aturan Firestore terbaru belum dipublikasikan, atau akun ini tidak punya izin. Buka Owner Panel > Pengaturan > Salin aturan Firestore, lalu tempel di Firebase Console > Firestore > Rules > Publish."
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Server tidak dapat dihubungi. Periksa internet lalu coba lagi."
+            else -> e.message ?: "Terjadi kesalahan."
+        }
+    }
+
+    fun whoAmI(): String {
+        val u = auth.currentUser ?: return "Belum masuk"
+        return "${u.email} (terverifikasi: ${if (u.isEmailVerified) "ya" else "tidak"}) uid ${u.uid.take(8)}..."
+    }
+
+    // ------------------------------------------------------------------ owner: staff roles
+    suspend fun listStaff(): List<StaffEntry> =
+        db.collection("staff").get(Source.SERVER).await().documents.map {
+            StaffEntry(it.id, it.getString("email").orEmpty(), it.getString("role").orEmpty(), it.getString("grantedBy").orEmpty(), ms(it, "grantedAt") ?: 0L)
+        }
+
+    /** role = "ADMIN" | "FINANCE", or null to remove the role. Only the owner can do this (rules). */
+    suspend fun setStaffRole(uid: String, email: String, role: String?, reason: String) {
+        val ref = db.collection("staff").document(uid)
+        val batch = db.batch()
+        if (role == null) batch.delete(ref)
+        else batch.set(ref, mapOf("email" to email, "role" to role, "grantedBy" to currentEmail.orEmpty(), "grantedAt" to FieldValue.serverTimestamp()))
+        batch.set(db.collection("audit").document(), auditMap(if (role == null) "ROLE_REMOVED" else "ROLE_$role", email, reason))
+        batch.commit().await()
     }
 
     private fun ms(d: DocumentSnapshot, f: String): Long? = d.getTimestamp(f)?.toDate()?.time
@@ -271,15 +307,15 @@ class BackendRepository {
             }
 
     /** Grant PRO for [days] (extends when already PRO). Used for manual activation, extension and free PRO. */
-    suspend fun grantPro(u: AdminUser, days: Int, reason: String) {
+    suspend fun grantPro(u: AdminUser, days: Int, reason: String, lifetime: Boolean = false) {
         val now = System.currentTimeMillis()
         val currentUntil = u.proUntilMs?.takeIf { it > now && u.plan == "PRO" }
-        val newUntil = (currentUntil ?: now) + days * DAY_MS
+        val newUntil = if (lifetime) LIFETIME_UNTIL_MS else (currentUntil ?: now) + days * DAY_MS
         val update = mutableMapOf<String, Any>("plan" to "PRO", "proUntil" to Timestamp(java.util.Date(newUntil)))
         if (currentUntil == null) update["proStart"] = Timestamp(java.util.Date(now))
         val batch = db.batch()
         batch.update(db.collection("users").document(u.uid), update)
-        batch.set(db.collection("audit").document(), auditMap("PRO_GRANTED", "${u.email} +${days}d", reason))
+        batch.set(db.collection("audit").document(), auditMap("PRO_GRANTED", "${u.email} ${if (lifetime) "selamanya" else "+${days}d"}", reason))
         batch.commit().await()
     }
 
@@ -350,5 +386,7 @@ class BackendRepository {
     companion object {
         const val OWNER_EMAIL = "faelnayoan@gmail.com"
         const val DAY_MS = 24L * 60L * 60L * 1000L
+        /** 2099-12-31: "lifetime" PRO and the owner's unlimited access. */
+        const val LIFETIME_UNTIL_MS = 4_102_358_400_000L
     }
 }

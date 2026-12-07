@@ -163,7 +163,7 @@ fun SettingsHomeScreen(
                 androidx.compose.material3.OutlinedButton(onClick = onOpenPro) { Text("Fitur PRO") }
             }
             if (isOwner) {
-                androidx.compose.material3.OutlinedButton(onClick = onOpenOwner) { Text("Owner Panel") }
+                androidx.compose.material3.OutlinedButton(onClick = onOpenOwner) { Text(if (plan.role == "OWNER") "Owner Panel" else "Panel Staf") }
             }
         }
 
