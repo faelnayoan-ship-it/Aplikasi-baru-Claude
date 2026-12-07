@@ -39,6 +39,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** PRO features are available to PRO accounts and to the owner. */
+fun PlanUiState.hasPro(): Boolean = plan == PlanType.PRO || role == "OWNER"
+
 /** FREE (muted) / PRO (gold gradient) badge. */
 @Composable
 fun PlanBadge(plan: PlanType, modifier: Modifier = Modifier) {
@@ -172,7 +175,7 @@ fun PlanStatusCard(
             if (plan.signedIn) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     plan.role?.let { StatusChip(it, AccentGold) }
-                    PlanBadge(plan = plan.plan)
+                    PlanBadge(plan = if (plan.hasPro()) PlanType.PRO else PlanType.FREE)
                 }
             }
         }

@@ -47,6 +47,7 @@ import com.example.plan.PlanUiState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
 import com.example.ui.components.SectionLabel
+import com.example.ui.components.hasPro
 import com.example.ui.components.SelectChip
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.AccentGold
@@ -88,7 +89,7 @@ fun ProHubScreen(plan: PlanUiState, onBack: () -> Unit, onOpen: (String) -> Unit
     Column(Modifier.fillMaxSize()) {
         SubScreenScaffoldHeader(title = "Fitur PRO", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val isPro = plan.plan == PlanType.PRO
+            val isPro = plan.hasPro()
             if (!isPro) {
                 GlassCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp, accent = AccentGold, contentPadding = 16.dp) {
                     Text("Fitur lanjutan khusus PRO. Perlindungan dasar tetap tersedia untuk semua pengguna.", color = TextPrimary)
@@ -132,7 +133,7 @@ fun ProFeatureHost(
     val info = PRO_FEATURES.firstOrNull { it.key == feature }
     Column(Modifier.fillMaxSize()) {
         SubScreenScaffoldHeader(title = info?.title ?: "Fitur PRO", onBack = onBack)
-        if (plan.plan != PlanType.PRO) {
+        if (!plan.hasPro()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Fitur ini khusus PRO.", color = TextPrimary, fontWeight = FontWeight.Bold)
                 Text(info?.desc.orEmpty(), color = TextSecondary)

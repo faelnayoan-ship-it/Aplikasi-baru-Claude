@@ -25,3 +25,13 @@ Akun memakai Firebase Authentication (Email/Password dan Google). Profil (email,
 
 ## Build
 Buka di Android Studio (Open), Sync Gradle, jalankan. Hapus baris `signingConfig = signingConfigs.getByName("debugConfig")` bila diminta README lama.
+
+
+## Role dan Owner Panel
+- **Owner**: akun Google `faelnayoan@gmail.com` (email harus terverifikasi). Akses penuh dan perlindungan tanpa batas waktu.
+- **ADMIN** dan **FINANCE**: diberikan Owner lewat Owner Panel > Staf & Role (disimpan di `staff/{uid}`).
+  ADMIN mengelola pengguna dan pembayaran; FINANCE hanya memeriksa pembayaran.
+- Aturan keamanan ada di `firestore.rules` (salinan di `app/src/main/assets/firestore.rules`).
+  Setiap kali file ini berubah, publikasikan ulang di Firebase Console > Firestore > Rules.
+  Di aplikasi: Owner Panel > Pengaturan > **Salin aturan Firestore**.
+- Tinjauan keamanan: `SECURITY_REVIEW.md`.

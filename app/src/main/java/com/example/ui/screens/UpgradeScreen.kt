@@ -42,6 +42,7 @@ import com.example.plan.PlanUiState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
 import com.example.ui.components.PlanBadge
+import com.example.ui.components.hasPro
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.ShimmerBlock
 import com.example.ui.components.entrance
@@ -69,7 +70,7 @@ fun PlanInfoCard(plan: PlanUiState, modifier: Modifier = Modifier) {
     GlassCard(modifier = modifier.fillMaxWidth(), cornerRadius = 24.dp, accent = if (plan.plan == PlanType.PRO) AccentGold else EmeraldBright, contentPadding = 16.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Paket Anda", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
-            PlanBadge(plan.plan)
+            PlanBadge(if (plan.hasPro()) PlanType.PRO else PlanType.FREE)
         }
         if (plan.role == "OWNER") {
             Text("Akun Owner: akses penuh tanpa batas waktu.", color = TextPrimary, fontWeight = FontWeight.SemiBold)

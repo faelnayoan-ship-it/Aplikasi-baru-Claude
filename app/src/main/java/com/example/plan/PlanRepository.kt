@@ -111,6 +111,15 @@ class PlanRepository(private val context: Context) {
         }
     }
 
+    /** Stable per-device id (hashed ANDROID_ID + package) used for the per-device FREE quota. */
+    private fun deviceId(): String {
+        val raw = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull().orEmpty() + "|" + context.packageName
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
     private fun isOwnerAccount(user: FirebaseUser): Boolean =
         user.isEmailVerified && user.email.equals(BackendRepository.OWNER_EMAIL, ignoreCase = true)
 
@@ -223,6 +232,7 @@ class PlanRepository(private val context: Context) {
             }
             val allowed = GateResult.Allowed(PlanType.PRO, beforeElapsed + (ownerUntil - serverNow), null)
             save(uid, allowed); publish(allowed)
+            _state.value = _state.value.copy(plan = PlanType.PRO, role = "OWNER")
             return allowed
         }
 
@@ -237,7 +247,11 @@ class PlanRepository(private val context: Context) {
 
         // FREE quota
         val quota = db.collection("users").document(uid).collection("quota").document("free")
-        val existing = quota.get(Source.SERVER).await().getTimestamp("startedAt")?.toDate()?.time
+        val deviceRef = db.collection("devices").document(deviceId())
+        val userStart = quota.get(Source.SERVER).await().getTimestamp("startedAt")?.toDate()?.time
+        val deviceStart = deviceRef.get(Source.SERVER).await().getTimestamp("startedAt")?.toDate()?.time
+        // The latest start of this account OR this device counts: new accounts on the same phone get no extra time.
+        val existing = listOfNotNull(userStart, deviceStart).maxOrNull()
         when (val decision = QuotaPolicy.decide(serverNow, existing)) {
             is QuotaPolicy.Decision.InWindow -> {
                 val allowed = GateResult.Allowed(
@@ -260,7 +274,10 @@ class PlanRepository(private val context: Context) {
 
         // Start a new FREE window. The rules only accept it if >= 6h passed since the previous start.
         val startElapsed = SystemClock.elapsedRealtime()
-        quota.set(mapOf("startedAt" to FieldValue.serverTimestamp())).await()
+        val startBatch = db.batch()
+        startBatch.set(quota, mapOf("startedAt" to FieldValue.serverTimestamp()))
+        startBatch.set(deviceRef, mapOf("startedAt" to FieldValue.serverTimestamp(), "uid" to uid))
+        startBatch.commit().await()
         val allowed = GateResult.Allowed(
             PlanType.FREE,
             startElapsed + FREE_WINDOW_MS,

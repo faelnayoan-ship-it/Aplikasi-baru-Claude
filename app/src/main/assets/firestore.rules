@@ -65,6 +65,22 @@ service cloud.firestore {
       }
     }
 
+    // ------------------------------------------------------------- device quota
+    // Same 6h rule per physical device, so creating more accounts on one phone does not give more FREE time.
+    match /devices/{did} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['startedAt', 'uid'])
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['startedAt', 'uid'])
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.uid == request.auth.uid
+        && request.time >= resource.data.startedAt + duration.value(6, 'h');
+      allow delete: if false;
+    }
+
     // ------------------------------------------------------------- staff roles (owner only)
     match /staff/{uid} {
       allow get: if isSelf(uid) || isOwner();

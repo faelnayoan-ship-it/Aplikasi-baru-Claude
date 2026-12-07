@@ -78,6 +78,8 @@ import com.example.data.model.DnsMode
 import com.example.data.prefs.SettingsSnapshot
 import com.example.ui.components.AccountAvatar
 import com.example.ui.components.GlassCard
+import com.example.ui.components.hasPro
+import com.example.ui.components.entrance
 import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.ThemeSwatchRow
@@ -147,13 +149,16 @@ fun SettingsHomeScreen(
 
         // ---- plan (FREE / PRO), PRO features, owner
         GlassCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().entrance(0),
             cornerRadius = 26.dp,
             contentPadding = 16.dp
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Paket langganan", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
-                com.example.ui.components.PlanBadge(plan.plan)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    plan.role?.let { com.example.ui.components.StatusChip(it, com.example.ui.theme.AccentGold) }
+                    com.example.ui.components.PlanBadge(if (plan.hasPro()) com.example.plan.PlanType.PRO else com.example.plan.PlanType.FREE)
+                }
             }
             if (plan.plan == com.example.plan.PlanType.PRO) {
                 Text("Berakhir: ${com.example.ui.components.formatDateTime(plan.proUntilMs)}", color = TextSecondary)
